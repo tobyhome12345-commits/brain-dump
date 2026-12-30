@@ -102,7 +102,7 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
     if (fixingTime && time != null) {
         AlertDialog(
             onDismissRequest = { fixingTime = false },
-            title = { Text("${item.text}: morning or evening?") },
+            title = { Text("${item.text}: am or pm?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (choice in listOf(time.sure(pm = false), time.sure(pm = true))) {

@@ -1,6 +1,5 @@
 package app.braindump
 
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,25 +40,32 @@ class EmulatorTest {
     private fun see(text: String) = ui.waitUntil(20_000) { ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
-    fun typeSortSaveReopen() {
+    fun typeSortUpdateReopen() {
         val (first, _) = open()
         ui.onNodeWithTag("ramble").performClick()
         ui.onNodeWithTag("ramble").performTextInput("buy milk, maybe i could learn to juggle, dentist is tuesday at 4:15")
         ui.waitForIdle()
         deviceScreenshot("emulator-1-typing")
         ui.onNodeWithText("Sort it").performClick()
-        see("Check it over")
-        ui.onNode(hasSetTextAction().and(androidx.compose.ui.test.hasText("Buy milk"))).assertExists()
-        deviceScreenshot("emulator-2-review")
-        ui.onNodeWithText("Save").performClick()
+        see("Added: Buy milk")
+        deviceScreenshot("emulator-2-added")
+        ui.onNodeWithTag("ramble").performTextInput("dentist moved to tomorrow")
+        ui.onNodeWithText("Sort it").performClick()
+        see("Updated: Dentist, tomorrow 4:15")
+        deviceScreenshot("emulator-3-updated")
+        ui.onNodeWithText("Saved lists").performClick()
         see("Buy milk")
-        deviceScreenshot("emulator-3-saved")
+        deviceScreenshot("emulator-4-saved")
+        ui.onNodeWithText("Dentist").performClick()
+        ui.waitForIdle()
+        deviceScreenshot("emulator-5-edit")
+        ui.onNodeWithText("Cancel").performClick()
         first.close()
 
         val (second, store) = open()
         assertEquals(3, store.data.value.saved.size)
         ui.onNodeWithText("Saved lists").performClick()
-        see("Dentist is tuesday at 4:15")
+        see("Tomorrow 4:15")
         second.close()
         app.servicesForTest = null
     }

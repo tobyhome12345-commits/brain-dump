@@ -33,6 +33,11 @@ object WhenText {
         return item.lead?.let { "$it $words".replaceFirstChar(Char::uppercase) } ?: words
     }
 
+    /** For the middle of a sentence: "tomorrow 6:30", but still "Fri 15 Jan". */
+    fun inSentence(item: Item, today: LocalDate): String? = full(item, today)?.let {
+        if (Regex("(Today|Tomorrow|Yesterday|Tonight|This|By|Before|Until|After|Around)\\b.*").matches(it)) it.replaceFirstChar(Char::lowercase) else it
+    }
+
     /** Soonest first. Things with a time but no day come after the dated ones, and undated things last. */
     val SOONEST_FIRST: Comparator<Item> = compareBy(
         { it.date ?: LocalDate.MAX },

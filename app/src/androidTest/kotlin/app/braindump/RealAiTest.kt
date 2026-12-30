@@ -11,16 +11,18 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.braindump.core.AiCaseRunner
+import app.braindump.core.ClockTime
 import app.braindump.model.ModelState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 
 /**
- * No fakes: downloads the real model inside the app, pauses, resumes, then sorts a ramble.
+ * No fakes: downloads the real model inside the app, pauses, resumes, then moves a dentist visit.
  * Slow (about 1 GB), so CI only runs it when asked. An emulator is not a phone: it has no real GPU.
  */
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +41,7 @@ class RealAiTest {
     }
 
     @Test
-    fun downloadPauseResumeAndSort() {
+    fun downloadPauseResumeSortAndUpdate() {
         val services = app.services
         fun state() = services.models.state.value
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -55,21 +57,25 @@ class RealAiTest {
             waitFor(15) { state() is ModelState.Ready || (state() as? ModelState.Missing)?.error != null }
             assertTrue("Download ended as ${state()}", state() is ModelState.Ready)
 
-            val ramble = "um ok so finish my maths homework before thursday, what if i made a comic about a hamster, " +
-                "dentist is tuesday at 4:15, need to charge my headphones"
-            ui.onNodeWithTag("ramble").performTextInput(ramble)
-            ui.onNodeWithText("Sort it").performClick()
-            waitFor(20) { visible("Check it over") || visible("Your words are safe") }
-            deviceScreenshot("real-3-sorted")
+            fun dump(text: String, name: String) {
+                ui.onNodeWithTag("ramble").performTextInput(text)
+                ui.onNodeWithText("Sort it").performClick()
+                waitFor(20) { services.store.data.value.draft.isEmpty() || visible("Your words are safe") }
+                ui.waitForIdle()
+                deviceScreenshot(name)
+                services.store.data.value.saved.forEach { Log.i("RealAiTest", "AFTER $name: ${AiCaseRunner.show(it)} $it") }
+            }
+            dump("Dentist 6:30 later today", "real-3-added")
+            dump("No dentist today, moved to tomorrow", "real-4-updated")
 
             val data = services.store.data.value
             Log.i("RealAiTest", "DEBUG ${data.debug}")
-            data.review?.items?.forEach { Log.i("RealAiTest", "ITEM ${it.category}: ${it.text}") }
-            Log.i("RealAiTest", "LEFT OUT ${data.review?.leftOut}")
+            val item = data.saved.single()
+            assertEquals("Dentist", item.text)
+            assertEquals(LocalDate.now().plusDays(1), item.date)
+            assertEquals(ClockTime(6, 30, false), item.time)
             ui.onNodeWithContentDescription("Debug").performClick()
-            deviceScreenshot("real-4-debug")
-            assertNotNull("The real AI did not produce lists: ${data.debug.lastError}", data.review)
-            assertEquals(ramble, data.review!!.original)
+            deviceScreenshot("real-5-debug")
         }
     }
 }

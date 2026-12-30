@@ -106,7 +106,7 @@ private fun LastDumpCard(vm: MainViewModel, dump: LastDump) {
                         ChangeKind.REMOVED -> "Removed"
                         ChangeKind.ALREADY_SAVED -> "Already saved"
                     }
-                    val time = WhenText.full(item, vm.today)?.replaceFirstChar(Char::lowercase)
+                    val time = WhenText.inSentence(item, vm.today)
                     Text(
                         buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$what: ") }

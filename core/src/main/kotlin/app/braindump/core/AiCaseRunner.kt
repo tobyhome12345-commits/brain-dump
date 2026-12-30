@@ -9,6 +9,9 @@ data class AiCaseResult(
     val passed: Boolean,
     /** What was saved at the end, in the same style as [AiCase.expect]. */
     val got: List<String>,
+    /** The same, in plain words for people. */
+    val saved: List<String>,
+    val shouldBe: List<String>,
     val replies: List<String>,
     val error: String?,
     /** A saved item that should have been left alone was changed or removed. */
@@ -51,6 +54,8 @@ class AiCaseRunner(private val ai: TextAi) {
             case = case,
             passed = error == null && kept && changed && gone && added,
             got = items.map { (if (it.id in savedIds) it.id.drop(1) + if (it == saved.find { s -> s.id == it.id }) "= " else "> " else "") + show(it) },
+            saved = items.map(::describe),
+            shouldBe = case.expect.filterNot { it.endsWith("=") }.map { describe(item(it.substringAfter('>'))) },
             replies = replies,
             error = error,
             harmed = !kept || changes.keys.any { id -> items.none { it.id == id } },
@@ -82,6 +87,15 @@ class AiCaseRunner(private val ai: TextAi) {
     }
 
     companion object {
+        private fun describe(item: Item): String {
+            val list = when (item.category) {
+                Category.TODO -> "To-do"
+                Category.IDEA -> "Idea"
+                Category.REMINDER -> "Reminder"
+            }
+            return "$list: " + listOfNotNull(item.text, WhenText.inSentence(item, AiCase.NOW.toLocalDate())).joinToString(", ")
+        }
+
         fun show(item: Item): String = "${item.category.name.first()}|${item.text}" +
             (WhenText.full(item, AiCase.NOW.toLocalDate())?.let { "|$it" } ?: "")
     }

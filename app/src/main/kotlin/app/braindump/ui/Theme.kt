@@ -18,6 +18,11 @@ private val colors = darkColorScheme(
     surfaceContainer = Color(0xFF1C2027),
     surfaceContainerHigh = Color(0xFF242932),
     surfaceContainerHighest = Color(0xFF39414E),
+    // The time picker uses these two pairs.
+    primaryContainer = Color(0xFF2A3B36),
+    onPrimaryContainer = Color(0xFF86E0B8),
+    tertiaryContainer = Color(0xFF2A3B36),
+    onTertiaryContainer = Color(0xFF86E0B8),
     secondary = Color(0xFFF2F3F5),
     secondaryContainer = Color(0xFF2A3B36),
     onSecondaryContainer = Color(0xFFF2F3F5),

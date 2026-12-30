@@ -299,8 +299,8 @@ class MainViewModel(private val services: Services) : ViewModel() {
                 appendLine("${if (result.passed) "PASS" else "FAIL"}: ${result.case.name}, ${seconds(result.millis)}")
                 result.case.dumps.forEach { appendLine("Dump: $it") }
                 result.replies.forEach { appendLine("AI: $it") }
-                appendLine("Saved: ${result.got}")
-                if (!result.passed) appendLine("Should be: ${result.case.expect}")
+                appendLine("Ended up with: ${result.saved.joinToString("; ").ifEmpty { "nothing saved" }}")
+                if (!result.passed) appendLine("Should be: ${result.shouldBe.joinToString("; ").ifEmpty { "nothing saved" }}")
                 result.error?.let { appendLine("Error: $it") }
             }
         }.trim()

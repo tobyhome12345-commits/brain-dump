@@ -34,7 +34,7 @@ object Matcher {
 
     private val moveWords = Regex(
         "\\b(?:moved?|moving|resched\\w*|rearrang\\w*|postpon\\w*|delay\\w*|push(?:ed|ing)?|chang(?:ed?|ing)|switch(?:ed)?|swap(?:ped)?|instead|" +
-            "now|earlier|later|actually|make\\s+(?:it|that)|not\\s+\\d)\\b",
+            "now|earlier|later(?!\\s+(?:today|tonight|on|this))|actually|make\\s+(?:it|that)|not\\s+\\d)\\b",
         RegexOption.IGNORE_CASE,
     )
     private val movesOnly = Regex(

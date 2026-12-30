@@ -368,6 +368,7 @@ class AppTest {
     fun `AI tests can be stopped`() {
         open(mood = FakeAi.Mood.NEVER_FINISHES)
         ui.onNodeWithContentDescription("Debug").performClick()
+        see("Run AI tests")
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText("Run AI tests").performScrollTo().performClick()
         ui.mainClock.advanceTimeBy(500)

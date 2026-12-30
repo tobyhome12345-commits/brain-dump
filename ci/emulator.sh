@@ -27,6 +27,24 @@ timeout 600 "$adb" wait-for-device shell 'until [ "$(getprop sys.boot_completed)
 "$adb" shell settings put global transition_animation_scale 0
 "$adb" shell settings put global animator_duration_scale 0
 
+# Updating from version 1.0: install the old app, give it saved items, then install the new one on top.
+if [ -n "${OLD_APK:-}" ]; then
+  app=app.braindump; data=files/brain-dump.json
+  "$adb" install "$OLD_APK"
+  "$adb" shell am start -W -n $app/.MainActivity; sleep 8
+  "$adb" shell am force-stop $app
+  sed "s/SAVED_AT/$(date +%s)000/g" ci/version-1.0-data.json | "$adb" shell "run-as $app sh -c 'cat > $data'"
+  "$adb" shell am start -W -n $app/.MainActivity; sleep 8
+  "$adb" shell screencap -p /data/local/tmp/old.png && "$adb" pull /data/local/tmp/old.png "$out/update-1-version-1.0.png"
+  "$adb" shell am force-stop $app
+  "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
+  "$adb" shell am start -W -n $app/.MainActivity; sleep 8
+  "$adb" shell screencap -p /data/local/tmp/new.png && "$adb" pull /data/local/tmp/new.png "$out/update-2-version-1.1.png"
+  "$adb" shell run-as $app cat $data > "$out/updated-data.json"
+  python3 ci/check-update.py "$out/updated-data.json"
+  "$adb" uninstall $app
+fi
+
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
 "$adb" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 "$adb" logcat -c

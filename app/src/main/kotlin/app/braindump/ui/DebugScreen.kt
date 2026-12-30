@@ -125,8 +125,8 @@ private fun AiTestCard(result: AiCaseResult) {
                 Quiet("%.1f s".format(result.millis / 1000.0))
             }
             Quiet(result.case.dumps.joinToString("\n") { "“$it”" })
-            Text("Saved: " + result.got.joinToString().ifEmpty { "nothing" }, fontSize = 16.sp, lineHeight = 22.sp)
-            if (!result.passed) Text("Should be: " + result.case.expect.joinToString().ifEmpty { "nothing" }, color = bad, fontSize = 16.sp, lineHeight = 22.sp)
+            Text("Ended up with:\n" + result.saved.joinToString("\n").ifEmpty { "Nothing saved" }, fontSize = 16.sp, lineHeight = 22.sp)
+            if (!result.passed) Text("Should be:\n" + result.shouldBe.joinToString("\n").ifEmpty { "Nothing saved" }, color = bad, fontSize = 16.sp, lineHeight = 22.sp)
             result.error?.let { Text(it, color = bad, fontSize = 15.sp, lineHeight = 21.sp) }
             for (reply in result.replies) {
                 Text(reply, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
