@@ -12,7 +12,8 @@ import kotlin.system.exitProcess
  * Runs the AI tests with the REAL model, through the app's own LiteRT-LM code, prompt, settings and checks.
  * See ai-tests.sh. Arguments: model file, "practice", "must" or "secret", worker number, worker count, output file.
  *
- * Secret tests only write pass or fail, so nobody can tune on them by accident.
+ * Secret tests only write pass or fail, so nobody can tune on them by accident. "secret-open" shows the details of the
+ * ones named in the last argument. Any test opened like that must be replaced afterwards.
  */
 fun main(args: Array<String>) {
     val (model, suite, worker, workers) = args
@@ -21,7 +22,7 @@ fun main(args: Array<String>) {
     val cases = when (suite) {
         "must" -> MUST_PASS
         "practice" -> PRACTICE
-        "secret" -> SECRET
+        "secret", "secret-open" -> SECRET
         else -> error("Unknown suite $suite")
     }.withIndex().filter { (i, case) -> i % workers.toInt() == worker.toInt() && (names.isEmpty() || names.any { it in case.name }) }
 

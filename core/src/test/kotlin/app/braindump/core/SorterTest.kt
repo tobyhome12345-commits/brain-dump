@@ -215,9 +215,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(40, PRACTICE.size)
+        assertEquals(42, PRACTICE.size)
         assertEquals(20, SECRET.size)
-        assertEquals(60, (PRACTICE + SECRET).map { it.dumps }.distinct().size)
+        assertEquals(62, (PRACTICE + SECRET).map { it.dumps }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

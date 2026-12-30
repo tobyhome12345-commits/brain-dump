@@ -5,7 +5,7 @@ private fun case(group: String, saved: List<String>, dump: String, vararg expect
 
 private fun saved(vararg items: String) = items.toList()
 
-/** The tests used for improving the AI. 40 with [MUST_PASS]. Days: Thu 1, Fri 2, Sat 3, Sun 4, Mon 5, Tue 6. */
+/** The tests used for improving the AI, including [MUST_PASS]. Days: Thu 1, Fri 2, Sat 3, Sun 4, Mon 5, Tue 6. */
 val PRACTICE = MUST_PASS + listOf(
     // Moving and changing
     case("moving", saved("R|Swimming lesson|2|16:00", "T|Buy goggles|-|-"), "swimming got moved to saturday", "1>R|Swimming lesson|3|16:00", "2="),
@@ -51,4 +51,7 @@ val PRACTICE = MUST_PASS + listOf(
     // Nothing saved matches
     case("no match", saved("R|Dentist|1|9:00?", "T|Buy milk|-|-"), "chess club friday 12:45", "1=", "2=", "R|Chess club|2|12:45?"),
     case("no match", saved("T|Fix bike|-|-"), "passport photo needed by monday", "1=", "R|Passport photo needed ~ Passport photo ~ Need passport photo|5|-"),
+    // Used to be secret. They failed, were opened to find out why, and were replaced by new secret tests.
+    case("new and update", saved("R|Boiler man|1|9:00?"), "boiler man coming friday now and need to move the car", "1>R|Boiler man ~ Boiler man coming|2|9:00?", "T|Move the car|-|-"),
+    case("changing", saved("T|Buy eggs|-|-"), "make that 12 eggs", "1>T|Buy 12 eggs|-|-"),
 )
