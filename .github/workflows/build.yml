@@ -1,0 +1,110 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VERSION_CODE: ${{ github.run_number }}
+  # Fingerprint of the one signing key. Public on purpose: it proves every release uses the same key.
+  SIGNING_CERT_SHA256: 770eb36e4242dce1d836f5ce3e922b042f45fa8810ef87464e669936753b0de4
+
+jobs:
+  test:
+    name: Tests and screenshots
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-and-reports
+          path: |
+            app/build/screenshots
+            app/build/reports
+            core/build/reports
+
+  emulator:
+    name: Android emulator (fake AI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: &emulator-steps
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v6
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: ci/emulator.sh "$TEST_CLASS" "$MEMORY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ github.job }}-output
+          path: emulator-output
+    env:
+      TEST_CLASS: EmulatorTest
+      MEMORY: "4096"
+
+  real-ai:
+    name: Android emulator (REAL model, CPU)
+    # Downloads about 1 GB, so only when asked: run by hand, or put [real-ai] in the commit message.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[real-ai]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps: *emulator-steps
+    env:
+      TEST_CLASS: RealAiTest
+      MEMORY: "9216"
+
+  release:
+    name: Signed APK
+    needs: [test, emulator]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+    steps:
+      - name: Check the signing key is there
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Add the SIGNING_KEY secret first (repo Settings > Secrets and variables > Actions), then re-run this job."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      # No shared cache here: the job that holds the key builds only from this commit.
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Build and sign
+        run: |
+          key="$(printf %s "$SIGNING_KEY" | tr -d '[:space:]')"
+          export SIGNING_PASSWORD="${key%%:*}"
+          echo "::add-mask::$SIGNING_PASSWORD"
+          export SIGNING_KEYSTORE="$RUNNER_TEMP/signing.p12"
+          printf %s "${key#*:}" | base64 -d > "$SIGNING_KEYSTORE"
+          unset SIGNING_KEY key
+          ./gradlew --no-daemon :app:assembleRelease
+          rm -f "$SIGNING_KEYSTORE"
+      - name: Check it is signed with the usual key
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk brain-dump.apk
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs brain-dump.apk | tee certs.txt
+          grep -qi "SHA-256 digest: $SIGNING_CERT_SHA256" certs.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.0.$VERSION_CODE"
+          gh release create "$tag" brain-dump.apk --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
+            --notes "Tap **brain-dump.apk** to download, then open it to install. It installs over older versions and keeps your data."

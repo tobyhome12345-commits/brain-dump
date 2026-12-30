@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+*.apk
+# Signing keys and AI models must never be committed
+*.jks
+*.keystore
+*.p12
+*.litertlm
