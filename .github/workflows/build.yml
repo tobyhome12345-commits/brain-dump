@@ -73,6 +73,8 @@ jobs:
   release:
     name: Signed APK
     needs: [test, emulator]
+    # [no release] in the commit message runs the tests without publishing.
+    if: "!contains(github.event.head_commit.message, '[no release]')"
     runs-on: ubuntu-latest
     permissions:
       contents: write
