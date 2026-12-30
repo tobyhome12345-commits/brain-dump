@@ -16,7 +16,10 @@ sealed interface Action {
     data class Remove(override val says: String, val item: Item) : Action
 }
 
-/** Reads the AI's reply. Anything that isn't exactly the shape we asked for, or isn't from the note, is refused. */
+/**
+ * Reads the AI's reply. Anything that isn't exactly the shape we asked for is refused.
+ * Small models like to go through the saved things as well. Those actions don't quote the note, so they are ignored.
+ */
 object ReplyReader {
     fun read(reply: String, note: String, candidates: List<Item>): List<Action> {
         fun bad(problem: String): Nothing = throw BadReplyException(problem, reply)
@@ -31,7 +34,7 @@ object ReplyReader {
         if (list.isEmpty()) bad("the list of actions was empty")
 
         val noteWords = NoteWords(note)
-        return list.map { element ->
+        val actions = list.mapNotNull { element ->
             val fields = element as? JsonObject ?: bad("an action was not an object")
             fun text(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: bad("\"$key\" was missing or not text")
             fun only(vararg keys: String) {
@@ -39,15 +42,13 @@ object ReplyReader {
             }
             fun item() = (fields["id"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.let { candidates.getOrNull(it - 1) }
                 ?: bad("\"id\" was not one of the saved numbers")
-            fun honest(text: String, words: NoteWords) {
-                val added = words.notFrom(text)
-                if (added.isNotEmpty()) bad("it added words that are not in the note: ${added.joinToString(", ")}")
-            }
+            /** Made-up words are thrown away. The caller then falls back to the person's own words. */
+            fun honest(text: String, words: NoteWords) = if (words.notFrom(text).isEmpty()) text else ""
 
             val says = text("says")
             if (says.none { it.isLetterOrDigit() }) bad("\"says\" was empty")
-            honest(says, noteWords)
-            when (text("do")) {
+            val quoted = noteWords.notFrom(says).isEmpty()
+            val action = when (text("do")) {
                 "ADD" -> {
                     only("says", "do", "text", "list", "when")
                     val category = when (text("list")) {
@@ -57,16 +58,12 @@ object ReplyReader {
                         else -> bad("\"list\" must be todo, idea or reminder")
                     }
                     if (text("text").none { it.isLetterOrDigit() }) bad("an item had no text")
-                    honest(text("text"), noteWords)
-                    honest(text("when"), noteWords)
-                    Action.Add(says, text("text"), category, text("when"))
+                    Action.Add(says, honest(text("text"), NoteWords(says)), category, honest(text("when"), noteWords))
                 }
                 "UPDATE" -> {
                     only("says", "do", "id", "text", "when")
                     val item = item()
-                    honest(text("text"), NoteWords("$note ${item.text}"))
-                    honest(text("when"), noteWords)
-                    Action.Update(says, item, text("text"), text("when"))
+                    Action.Update(says, item, honest(text("text"), NoteWords("$says ${item.text}")), honest(text("when"), noteWords))
                 }
                 "REMOVE" -> {
                     only("says", "do", "id")
@@ -74,7 +71,10 @@ object ReplyReader {
                 }
                 else -> bad("\"do\" must be ADD, UPDATE or REMOVE")
             }
-        }
+            action.takeIf { quoted }
+        }.distinct()
+        if (actions.isEmpty()) bad("\"says\" must be copied from the note")
+        return actions
     }
 
     /** Small models sometimes wrap JSON in a ``` fence or an empty think block. Nothing else is forgiven. */

@@ -13,6 +13,7 @@ object Prompt {
         - "REMOVE": the note clearly says a saved thing is cancelled or not needed. "id" is its number.
 
         Rules:
+        - Only give actions for what the note says. Leave every other saved thing alone and never list it.
         - One action for each separate thing. Several jobs in one note need several actions. Never skip one.
         - Words about the same thing stay together in one action. "Not today, moved to Friday" is one UPDATE, never a REMOVE.
         - If the note is only a small change like "make it 5", it is about the newest saved thing.
@@ -37,6 +38,10 @@ object Prompt {
         question("1. Picnic (reminder, Sat 6 Mar 3:00 pm)\n2. Paint the fence (todo)", "picnics cancelled, paint the fence by sunday") to reply(
             """{"says":"picnics cancelled","do":"REMOVE","id":1}""",
             """{"says":"paint the fence by sunday","do":"UPDATE","id":2,"text":"Paint the fence","when":"by sunday"}""",
+        ),
+        question("1. Borrow Ana's drill (todo)\n2. Karate (reminder, Tomorrow 5:00 pm)", "actually its her ladder i need not the drill, and text omar the wifi password") to reply(
+            """{"says":"actually its her ladder i need not the drill","do":"UPDATE","id":1,"text":"Borrow Ana's ladder","when":""}""",
+            """{"says":"text omar the wifi password","do":"ADD","text":"Text Omar the wifi password","list":"todo","when":""}""",
         ),
         question("1. Choir (reminder, Fri 5 Mar 5:15 pm)\n2. Sweep the shed (todo)", "oh wait make it quarter to 6") to reply(
             """{"says":"oh wait make it quarter to 6","do":"UPDATE","id":1,"text":"Choir","when":"quarter to 6"}""",

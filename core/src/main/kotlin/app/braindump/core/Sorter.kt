@@ -102,7 +102,13 @@ private class Applier(
             is Action.Remove -> when (meant) {
                 is Matcher.Meant.Clear -> {
                     if (meant.item.id != action.item.id) bad("\"${action.says}\" is not about \"${action.item.text}\"")
-                    if (!Matcher.saysCancelled(action.says)) bad("\"${action.says}\" does not say it is cancelled, so it must be an UPDATE")
+                    if (!Matcher.saysCancelled(action.says) || parser.dates(action.says).size > 1) {
+                        // "Not today, doing it tomorrow" is a move, never a cancellation.
+                        val newDate = (parser.dates(action.says) - setOfNotNull(action.item.date)).singleOrNull()
+                        val moved = found.copy(date = newDate)
+                        if (moved.isEmpty) bad("\"${action.says}\" does not say it is cancelled, so it must be an UPDATE")
+                        return update(action.item, "", moved, action.says)
+                    }
                     changeOnce(action.item)
                     items = items.filterNot { it.id == action.item.id }
                     changes += Change(ChangeKind.REMOVED, action.item, null)
@@ -131,7 +137,9 @@ private class Applier(
     }
 
     private fun add(action: Action.Add, found: FoundWhen, meant: Matcher.Meant) {
-        val text = clean(action.text)
+        // If the AI's name for it loses a detail or adds one, the person's own words are better.
+        val lost = Matcher.naming(parser.find(action.says).rest).any { word -> Matcher.naming(action.text).none { Matcher.sameWord(it, word) } }
+        val text = clean(if (action.text.isBlank() || lost) action.says else action.text)
         if (Matcher.naming(text).isEmpty()) bad("\"${action.text}\" does not make sense by itself")
         val clear = (meant as? Matcher.Meant.Clear)?.item
         if (clear != null && Matcher.saysChanged(action.says) && !found.isEmpty) {

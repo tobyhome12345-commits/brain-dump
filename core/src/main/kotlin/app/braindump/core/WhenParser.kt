@@ -110,6 +110,18 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         return FoundWhen(date, time, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, tidy(left.toString(), text, used))
     }
 
+    /** Every different day mentioned. */
+    fun dates(text: String): Set<LocalDate> {
+        val all = mutableSetOf<LocalDate>()
+        var rest = text
+        while (true) {
+            val found = find(rest)
+            all += found.date ?: return all
+            if (found.rest == rest) return all
+            rest = found.rest
+        }
+    }
+
     private fun usedJustBefore(used: BooleanArray, text: String, at: Int): Boolean {
         var i = at - 1
         while (i >= 0 && text[i].isWhitespace()) i--

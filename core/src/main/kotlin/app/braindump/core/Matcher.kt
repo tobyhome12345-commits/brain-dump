@@ -37,7 +37,7 @@ object Matcher {
         "\\bcancel\\w*|\\bcall(?:ed|ing)?\\s+(?:it\\s+)?off\\b|\\b(?:is|its|it's|are|all)?\\s*off\\b|\\bscrap\\w*|\\bnever\\s?mind\\b|\\bnvm\\b|\\bditch\\w*" +
             "|\\bdelete\\w*|\\bremove\\w*|\\bforget\\s+(?!to\\b)|\\bno\\s+longer\\b|\\banymore\\b|\\bany\\s+more\\b|\\bdrop\\s+the\\b" +
             "|\\b(?:isn['’]?t|aint|ain't|not|aren['’]?t|wont|won['’]?t\\s+be)\\s+(?:happening|going\\s+ahead|on\\b(?!\\s+\\w))" +
-            "|\\b(?:don['’]?t|do\\s+not|doesn['’]?t|no)\\s+(?:need|have\\s+to|bother|want)\\b|\\bnot\\s+(?:doing|going\\s+to|bothering|needed)\\b|^\\s*no\\s+",
+            "|\\b(?:don['’]?t|do\\s+not|doesn['’]?t|no)\\s+(?:need|have\\s+to|bother|want)\\b|\\bnot\\s+(?:doing|going\\s+to|bothering|needed)\\b|^\\s*no\\s+(?!wait|its|it|not|we|im|i|the|make|actually|sorry)\\w",
         RegexOption.IGNORE_CASE,
     )
 
@@ -121,12 +121,7 @@ object Matcher {
         val top = scored.filter { it.second.compareTo(best) == 0 }.map { it.first }
         if (top.size == 1) return Meant.Clear(top.single())
         // Same name twice: a mentioned day can still tell them apart ("tomorrow's dentist is cancelled").
-        val sameDay = top.filter { it.date != null && it.date in datesIn(words, today) }
+        val sameDay = top.filter { it.date != null && it.date in WhenParser(today.atStartOfDay()).dates(words) }
         return sameDay.singleOrNull()?.let { Meant.Clear(it) } ?: Meant.Unclear
-    }
-
-    private fun datesIn(words: String, today: LocalDate): Set<LocalDate> {
-        val parser = WhenParser(today.atStartOfDay())
-        return words.split(Regex("[,.;]|\\bto\\b|\\bnow\\b|\\binstead\\b")).mapNotNull { parser.find(it).date }.toSet()
     }
 }
