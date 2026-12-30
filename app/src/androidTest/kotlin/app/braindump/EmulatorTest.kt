@@ -45,6 +45,7 @@ class EmulatorTest {
         val (first, _) = open()
         ui.onNodeWithTag("ramble").performClick()
         ui.onNodeWithTag("ramble").performTextInput("buy milk, maybe i could learn to juggle, dentist is tuesday at 4:15")
+        ui.waitForIdle()
         deviceScreenshot("emulator-1-typing")
         ui.onNodeWithText("Sort it").performClick()
         see("Check it over")
