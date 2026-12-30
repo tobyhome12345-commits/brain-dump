@@ -1,5 +1,9 @@
 package app.braindump
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,11 +23,13 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +45,6 @@ import app.braindump.ui.BrainDumpTheme
 import app.braindump.ui.DebugScreen
 import app.braindump.ui.DumpScreen
 import app.braindump.ui.IconAction
-import app.braindump.ui.ReviewScreen
 import app.braindump.ui.SavedScreen
 import app.braindump.ui.SetupScreen
 
@@ -67,6 +72,19 @@ class MainActivity : ComponentActivity() {
 fun App(vm: MainViewModel) {
     val data by vm.data.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    DisposableEffect(vm) {
+        vm.checkDate()
+        val everyMinute = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = vm.checkDate()
+        }
+        val filter = IntentFilter(Intent.ACTION_TIME_TICK).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        context.registerReceiver(everyMinute, filter, Context.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(everyMinute) }
+    }
     BackHandler(vm.screen != Screen.DUMP) { vm.screen = Screen.DUMP }
 
     Scaffold(
@@ -74,11 +92,9 @@ fun App(vm: MainViewModel) {
         bottomBar = { if (vm.screen != Screen.DEBUG) Tabs(vm) },
     ) { padding ->
         val inside = Modifier.padding(padding).consumeWindowInsets(padding)
-        val review = data.review
         when {
             vm.screen == Screen.DEBUG -> DebugScreen(vm, data.debug, model, inside)
             vm.screen == Screen.SAVED -> SavedScreen(vm, data, inside)
-            review != null -> ReviewScreen(vm, review, inside)
             model is ModelState.Ready -> DumpScreen(vm, inside)
             else -> SetupScreen(vm, model, inside)
         }

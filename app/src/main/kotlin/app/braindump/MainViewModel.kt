@@ -9,18 +9,25 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.braindump.ai.describe
 import app.braindump.core.BadReplyException
+import app.braindump.core.AiCaseResult
+import app.braindump.core.AiCaseRunner
 import app.braindump.core.Category
+import app.braindump.core.Change
+import app.braindump.core.ChangeKind
+import app.braindump.core.Item
+import app.braindump.core.MUST_PASS
 import app.braindump.core.Sorter
+import app.braindump.core.filed
 import app.braindump.data.AppData
-import app.braindump.data.Item
 import app.braindump.data.Original
-import app.braindump.data.Review
 import app.braindump.model.InstalledModel
 import app.braindump.model.ModelState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 sealed interface Work {
     data object Idle : Work
@@ -28,6 +35,14 @@ sealed interface Work {
     data class Sorting(val part: Int, val total: Int) : Work
     data class Problem(val message: String) : Work
 }
+
+/** What the last dump changed, shown under the text box. */
+data class LastDump(val changes: List<Change>, val skipped: List<String>)
+
+/** Everything needed to put things back exactly as they were before a dump. */
+data class Undo(val saved: List<Item>, val text: String, val originalId: String)
+
+data class AiTests(val results: List<AiCaseResult>, val running: String?, val problem: String? = null)
 
 enum class Screen { DUMP, SAVED, DEBUG }
 
@@ -44,7 +59,18 @@ class MainViewModel(private val services: Services) : ViewModel() {
     var draft by mutableStateOf(store.data.value.draft)
         private set
 
+    var lastDump by mutableStateOf<LastDump?>(null)
+        private set
+    var canUndo by mutableStateOf<Undo?>(null)
+        private set
+    var aiTests by mutableStateOf<AiTests?>(null)
+        private set
+    var today: LocalDate by mutableStateOf(services.clock().toLocalDate())
+        private set
+
     private var job: Job? = null
+    private var undoTimer: Job? = null
+    private var testJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -68,6 +94,12 @@ class MainViewModel(private val services: Services) : ViewModel() {
         draft = text
         store.update { it.copy(draft = text) }
         if (work is Work.Problem) work = Work.Idle
+        if (canUndo == null) lastDump = null
+    }
+
+    /** Called every minute while the app is open, so "Tomorrow" turns into "Today" at midnight. */
+    fun checkDate() {
+        today = services.clock().toLocalDate()
     }
 
     fun sort() {
@@ -77,7 +109,10 @@ class MainViewModel(private val services: Services) : ViewModel() {
             work = Work.Problem("There's nothing to sort yet. Type something first!")
             return
         }
+        stopAiTests()
         job?.cancel()
+        forgetUndo()
+        lastDump = null
         work = Work.LoadingAi
         job = viewModelScope.launch { sort(text, ready.model) }
     }
@@ -86,14 +121,28 @@ class MainViewModel(private val services: Services) : ViewModel() {
         try {
             services.ai.prepare(model)
             val began = System.nanoTime()
-            val result = Sorter(services.ai).sort(text) { part, total -> work = Work.Sorting(part, total) }
+            val before = store.data.value.saved
+            val dumpNumber = (before.maxOfOrNull { it.changedAt } ?: 0) + 1
+            val result = Sorter(services.ai, services.dayFirst, services.clock)
+                .sort(text, before, dumpNumber) { part, total -> work = Work.Sorting(part, total) }
             val tookMs = (System.nanoTime() - began) / 1_000_000
+            if (store.data.value.saved != before) {
+                work = Work.Problem("You changed your saved lists while I was sorting, so I didn't touch them. Tap Sort it again.")
+                return
+            }
+            val original = Original(text, System.currentTimeMillis())
+            // One update, so a crash can never leave the items saved but the original text gone.
             store.update { old ->
                 old.copy(
-                    review = Review(text, result.items.map { Item(it.category, it.text) }, result.leftOut),
+                    draft = "",
+                    saved = result.items,
+                    originals = old.originals + original,
                     debug = old.debug.copy(sortMs = tookMs),
                 )
             }
+            draft = ""
+            lastDump = LastDump(result.changes, result.skipped)
+            offerUndo(Undo(before, text, original.id))
             work = Work.Idle
         } catch (e: CancellationException) {
             throw e
@@ -115,50 +164,61 @@ class MainViewModel(private val services: Services) : ViewModel() {
         work = Work.Idle
     }
 
-    // Reviewing, before Save
+    // What the last dump did
 
-    fun editItem(id: String, text: String) = changeReview { r ->
-        r.copy(items = r.items.map { if (it.id == id) it.copy(text = text) else it })
-    }
-
-    fun moveItem(id: String, to: Category) = changeReview { r ->
-        r.copy(items = r.items.map { if (it.id == id) it.copy(category = to) else it })
-    }
-
-    fun deleteItem(id: String) = changeReview { r -> r.copy(items = r.items.filterNot { it.id == id }) }
-
-    fun addLeftOut(phrase: String) = changeReview { r ->
-        r.copy(items = r.items + Item(Category.TODO, phrase.replaceFirstChar { it.uppercase() }), leftOut = r.leftOut - phrase)
-    }
-
-    private fun changeReview(change: (Review) -> Review) = store.update { it.copy(review = it.review?.let(change)) }
-
-    fun save() {
-        val review = store.data.value.review ?: return
-        val items = review.items.filter { it.text.isNotBlank() }.map { it.copy(text = it.text.trim()) }
-        // One update, so a crash can never leave the items saved but the original text gone.
-        store.update {
-            it.copy(
-                draft = "",
-                review = null,
-                saved = it.saved + items,
-                originals = it.originals + Original(review.original, System.currentTimeMillis()),
+    fun undo() {
+        val undo = canUndo ?: return
+        store.update { old ->
+            old.copy(
+                saved = undo.saved,
+                originals = old.originals.filterNot { it.id == undo.originalId },
+                // Anything typed since then is kept underneath.
+                draft = listOf(undo.text, old.draft).filter { it.isNotBlank() }.joinToString("\n"),
             )
         }
-        draft = ""
-        screen = Screen.SAVED
+        draft = store.data.value.draft
+        forgetUndo()
+        lastDump = null
     }
 
-    /** Throws away the sorted lists and goes back to the original text. */
-    fun discardReview() = store.update { it.copy(review = null) }
+    fun addSkipped(phrase: String) {
+        val dump = lastDump ?: return
+        val item = Item(Category.TODO, phrase.replaceFirstChar { it.uppercase() }, changedAt = store.data.value.saved.maxOfOrNull { it.changedAt } ?: 0)
+        store.update { it.copy(saved = it.saved + item) }
+        lastDump = dump.copy(changes = dump.changes + Change(ChangeKind.ADDED, null, item), skipped = dump.skipped - phrase)
+    }
+
+    private fun offerUndo(undo: Undo) {
+        undoTimer?.cancel()
+        canUndo = undo
+        undoTimer = viewModelScope.launch {
+            delay(UNDO_MILLIS)
+            canUndo = null
+        }
+    }
+
+    /** Undo puts everything back as it was before the dump, so it can't be offered after a change by hand. */
+    private fun forgetUndo() {
+        undoTimer?.cancel()
+        canUndo = null
+    }
 
     // Saved lists
 
-    fun toggleDone(id: String) = store.update { data ->
-        data.copy(saved = data.saved.map { if (it.id == id) it.copy(done = !it.done) else it })
+    fun toggleDone(id: String) = changeSaved { saved -> saved.map { if (it.id == id) it.copy(done = !it.done) else it } }
+
+    fun deleteSaved(id: String) = changeSaved { saved -> saved.filterNot { it.id == id } }
+
+    fun edit(item: Item) {
+        if (item.text.isBlank()) return
+        changeSaved { saved -> saved.map { if (it.id == item.id) item.copy(text = item.text.trim()).filed() else it } }
     }
 
-    fun deleteSaved(id: String) = store.update { data -> data.copy(saved = data.saved.filterNot { it.id == id }) }
+    private fun changeSaved(change: (List<Item>) -> List<Item>) {
+        forgetUndo()
+        lastDump = null
+        store.update { it.copy(saved = change(it.saved)) }
+    }
 
     fun deleteOriginal(id: String) = store.update { data -> data.copy(originals = data.originals.filterNot { it.id == id }) }
 
@@ -170,6 +230,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
     fun chooseFile(uri: Uri) = services.models.chooseFile(uri)
 
     fun removeModel() {
+        stopAiTests()
         cancel()
         viewModelScope.launch {
             services.ai.unload()
@@ -181,6 +242,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
 
     fun switchProcessor() {
         val ready = model.value as? ModelState.Ready
+        stopAiTests()
         cancel()
         store.update { it.copy(debug = it.debug.copy(useCpu = !it.debug.useCpu)) }
         viewModelScope.launch {
@@ -192,6 +254,56 @@ class MainViewModel(private val services: Services) : ViewModel() {
                 noteError("Loading the AI failed: ${e.describe()}")
             }
         }
+    }
+
+    // Testing the real AI, on made-up items only. Nothing here reads or writes the saved lists.
+
+    fun runAiTests() {
+        val ready = model.value as? ModelState.Ready ?: return
+        if (work is Work.LoadingAi || work is Work.Sorting) return
+        testJob?.cancel()
+        aiTests = AiTests(emptyList(), MUST_PASS.first().name)
+        testJob = viewModelScope.launch {
+            try {
+                services.ai.prepare(ready.model)
+                for (case in MUST_PASS) {
+                    aiTests = aiTests?.copy(running = case.name)
+                    val result = AiCaseRunner(services.ai).run(case)
+                    aiTests = aiTests?.let { it.copy(results = it.results + result) }
+                }
+                aiTests = aiTests?.copy(running = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                noteError("The AI tests failed to run: ${e.describe()}")
+                aiTests = aiTests?.copy(running = null, problem = "The AI didn't load: ${e.message}")
+            }
+        }
+    }
+
+    fun stopAiTests() {
+        if (aiTests?.running == null) return
+        testJob?.cancel()
+        aiTests = aiTests?.copy(running = null, problem = "Stopped before the end.")
+    }
+
+    fun aiTestReport(): String {
+        val tests = aiTests ?: return ""
+        return buildString {
+            appendLine("Brain Dump ${BuildConfig.VERSION_NAME} AI tests: ${tests.results.count { it.passed }} of ${MUST_PASS.size} passed")
+            appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+            appendLine("Model: ${modelName()} on ${data.value.debug.backend ?: "nothing"}, loaded in ${seconds(data.value.debug.loadMs)}")
+            tests.problem?.let(::appendLine)
+            for (result in tests.results) {
+                appendLine()
+                appendLine("${if (result.passed) "PASS" else "FAIL"}: ${result.case.name}, ${seconds(result.millis)}")
+                result.case.dumps.forEach { appendLine("Dump: $it") }
+                result.replies.forEach { appendLine("AI: $it") }
+                appendLine("Saved: ${result.got}")
+                if (!result.passed) appendLine("Should be: ${result.case.expect}")
+                result.error?.let { appendLine("Error: $it") }
+            }
+        }.trim()
     }
 
     fun modelName(): String = (model.value as? ModelState.Ready)?.model?.name ?: "No model installed"
@@ -212,5 +324,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
         store.update { it.copy(debug = it.debug.copy(lastError = message)) }
     }
 }
+
+private const val UNDO_MILLIS = 8_000L
 
 fun seconds(ms: Long?): String = if (ms == null) "Not yet" else "%.1f seconds".format(ms / 1000.0)

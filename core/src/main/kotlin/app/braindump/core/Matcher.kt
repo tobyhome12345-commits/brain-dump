@@ -24,6 +24,14 @@ object Matcher {
             "meant mean update updated new date time day"
         ).split(" ").toSet()
 
+    /** Too common to tell two things apart: "vet" and "vet appointment" are the same thing. */
+    private val common = (
+        "appointment appt appointments visit meeting meet session class lesson trip event booking plan plans party practice club " +
+            "buy get take make call ring do finish start book go pick bring see send collect order clean sort tidy bit one"
+        ).split(" ").toSet()
+
+    private val swapWords = Regex("\\b(?:not|instead|rather)\\b", RegexOption.IGNORE_CASE)
+
     private val moveWords = Regex(
         "\\b(?:moved?|moving|resched\\w*|rearrang\\w*|postpon\\w*|delay\\w*|push(?:ed|ing)?|chang(?:ed?|ing)|switch(?:ed)?|swap(?:ped)?|instead|" +
             "now|earlier|later|actually|make\\s+(?:it|that)|not\\s+\\d)\\b",
@@ -77,6 +85,13 @@ object Matcher {
     private val articles = setOf("a", "an", "the", "my", "some", "i", "need", "to", "gotta", "got", "is")
     private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.map(::stem).toSet()
 
+    /** True when each side names something the other doesn't. */
+    private fun different(a: List<String>, b: List<String>): Boolean {
+        fun missing(from: List<String>, other: List<String>) =
+            from.any { word -> common.none { sameWord(it, word) } && other.none { sameWord(it, word) } }
+        return missing(a, b) && missing(b, a)
+    }
+
     private data class Score(val shared: Int, val coverage: Double) : Comparable<Score> {
         override fun compareTo(other: Score) = compareValuesBy(this, other, { it.shared }, { it.coverage })
     }
@@ -120,7 +135,12 @@ object Matcher {
         }
         val best = scored.maxOf { it.second }
         val top = scored.filter { it.second.compareTo(best) == 0 }.map { it.first }
-        if (top.size == 1) return Meant.Clear(top.single())
+        if (top.size == 1) {
+            // "maths homework is due Monday" isn't about the English homework, even if that's the only one saved.
+            // Swapping a detail ("not red paint, blue") is allowed to differ, as long as it isn't also moving a date.
+            val swapping = found.isEmpty && swapWords.containsMatchIn(words)
+            return if (!swapping && different(named, naming(top.single().text))) Meant.NothingSaved else Meant.Clear(top.single())
+        }
         // Same name twice: a mentioned day can still tell them apart ("tomorrow's dentist is cancelled").
         val sameDay = top.filter { it.date != null && it.date in WhenParser(today.atStartOfDay()).dates(words) }
         return sameDay.singleOrNull()?.let { Meant.Clear(it) } ?: Meant.Unclear

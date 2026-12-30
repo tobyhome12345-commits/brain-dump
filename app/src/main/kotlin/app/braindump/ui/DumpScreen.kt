@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,7 +17,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -23,13 +28,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.braindump.MainViewModel
 import app.braindump.Work
+import app.braindump.LastDump
+import app.braindump.core.ChangeKind
+import app.braindump.core.WhenText
 
 @Composable
 fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
@@ -56,7 +70,10 @@ fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             ),
         )
         when (val work = vm.work) {
-            is Work.Idle -> SortButton(vm, focus::clearFocus)
+            is Work.Idle -> {
+                vm.lastDump?.let { LastDumpCard(vm, it) }
+                SortButton(vm, focus::clearFocus)
+            }
             is Work.Problem -> {
                 ProblemCard(work.message)
                 SortButton(vm, focus::clearFocus)
@@ -68,6 +85,47 @@ fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 if (work.total == 1) null else (work.part - 1f) / work.total,
                 vm::cancel,
             )
+        }
+    }
+}
+
+/** "Updated: Dentist, Tomorrow 6:30", with Undo for 8 seconds. */
+@Composable
+private fun LastDumpCard(vm: MainViewModel, dump: LastDump) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+            Column(
+                Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (change in dump.changes) {
+                    val item = change.after ?: change.before ?: continue
+                    val what = when (change.kind) {
+                        ChangeKind.ADDED -> "Added"
+                        ChangeKind.UPDATED -> "Updated"
+                        ChangeKind.REMOVED -> "Removed"
+                        ChangeKind.ALREADY_SAVED -> "Already saved"
+                    }
+                    val time = WhenText.full(item, vm.today)?.replaceFirstChar(Char::lowercase)
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$what: ") }
+                            append(listOfNotNull(item.text, time).joinToString(", "))
+                        },
+                        fontSize = 17.sp, lineHeight = 23.sp,
+                    )
+                }
+                if (dump.skipped.isNotEmpty()) Quiet("I didn't save these bits:")
+                for (phrase in dump.skipped) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet("“$phrase”", Modifier.weight(1f))
+                        TextButton({ vm.addSkipped(phrase) }) { Text("Add", fontSize = 16.sp) }
+                    }
+                }
+            }
+            if (vm.canUndo != null) TextButton(vm::undo, Modifier.align(Alignment.End).heightIn(min = 48.dp)) {
+                Text("Undo", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

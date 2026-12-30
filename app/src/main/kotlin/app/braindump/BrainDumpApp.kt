@@ -2,6 +2,7 @@ package app.braindump
 
 import android.app.Application
 import android.net.ConnectivityManager
+import android.text.format.DateFormat
 import androidx.annotation.VisibleForTesting
 import app.braindump.ai.LiteRtAi
 import app.braindump.ai.PhoneAi
@@ -12,9 +13,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.time.LocalDateTime
 
 /** The parts that outlive a single screen. */
-class Services(val store: Store, val models: Models, val ai: PhoneAi, val onMobileData: () -> Boolean)
+class Services(
+    val store: Store,
+    val models: Models,
+    val ai: PhoneAi,
+    /** 3/4 is the 3rd of April, not March 4th. */
+    val dayFirst: Boolean = true,
+    val clock: () -> LocalDateTime = LocalDateTime::now,
+    val onMobileData: () -> Boolean,
+)
 
 class BrainDumpApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -27,11 +37,12 @@ class BrainDumpApp : Application() {
     val services: Services get() = servicesForTest ?: realServices
 
     private fun createServices(): Services {
-        val store = Store(File(filesDir, "brain-dump.json"), scope)
+        val dayFirst = DateFormat.getDateFormatOrder(this).let { it.indexOf('d') < it.indexOf('M') }
+        val store = Store(File(filesDir, "brain-dump.json"), scope, dayFirst)
         val models = PhoneModels(this, scope, onError = { error ->
             store.update { it.copy(debug = it.debug.copy(lastError = error)) }
         })
-        return Services(store, models, LiteRtAi(this, store)) {
+        return Services(store, models, LiteRtAi(this, store), dayFirst) {
             getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
         }
     }

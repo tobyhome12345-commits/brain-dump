@@ -2,6 +2,7 @@ package app.braindump
 
 import android.net.Uri
 import app.braindump.ai.PhoneAi
+import app.braindump.core.AiRequest
 import app.braindump.core.TextSplitter
 import app.braindump.data.Store
 import app.braindump.model.DEFAULT_MODEL
@@ -13,7 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 
-/** Pretends to be the AI. It copies lines from the notes into lists using simple rules. */
+/** Pretends to be the AI, with very simple rules. It's for testing the screens and saving, not the sorting. */
 class FakeAi(private val store: Store) : PhoneAi {
     enum class Mood { GOOD, BROKEN, BROKEN_ONCE, MAKES_THINGS_UP, CRASHES, NEVER_FINISHES }
 
@@ -27,15 +28,16 @@ class FakeAi(private val store: Store) : PhoneAi {
 
     override suspend fun unload() = store.update { it.copy(debug = it.debug.copy(backend = null)) }
 
-    override suspend fun generate(userPrompt: String, attempt: Int): String {
+    override suspend fun generate(request: AiRequest, attempt: Int): String {
         calls++
-        val notes = userPrompt.substringAfter("Notes:\n").substringBefore("\n\nYour last reply")
-        check(notes.length <= TextSplitter.MAX_PART)
+        val note = request.user.substringAfter("Note:\n").substringBefore("\n\nYour last reply")
+        check(note.length <= TextSplitter.MAX_PART)
+        val saved = Regex("(?m)^(\\d+)\\. (.+) \\(").findAll(request.user.substringBefore("Note:")).map { it.groupValues[1] to it.groupValues[2] }.toList()
         return when (mood) {
-            Mood.GOOD -> sort(notes)
-            Mood.BROKEN -> "Sure! Here are your lists: {\"todos\":["
-            Mood.BROKEN_ONCE -> if (attempt == 0) "{\"todos\":" else sort(notes)
-            Mood.MAKES_THINGS_UP -> """{"todos":["Walk the elephant at 7:30"],"ideas":[],"reminders":[]}"""
+            Mood.GOOD -> sort(note, saved)
+            Mood.BROKEN -> "Sure! Here are your actions: {\"actions\":["
+            Mood.BROKEN_ONCE -> if (attempt == 0) "{\"actions\":" else sort(note, saved)
+            Mood.MAKES_THINGS_UP -> reply(listOf(add("Walk the elephant at 7:30", "todo")))
             Mood.CRASHES -> throw IllegalStateException("Fake engine failure")
             Mood.NEVER_FINISHES -> try {
                 awaitCancellation()
@@ -45,13 +47,21 @@ class FakeAi(private val store: Store) : PhoneAi {
         }
     }
 
-    private fun sort(notes: String): String {
-        val lines = notes.split(Regex("[.,\n]")).map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("um") }
-        fun list(pick: (String) -> Boolean) = lines.filter(pick).joinToString(",") { "\"${it.replace("\"", "")}\"" }
-        val idea = { line: String -> line.startsWith("what if") || line.startsWith("maybe") }
-        val reminder = { line: String -> " is " in line }
-        return """{"todos":[${list { !idea(it) && !reminder(it) }}],"ideas":[${list(idea)}],"reminders":[${list(reminder)}]}"""
+    private fun sort(note: String, saved: List<Pair<String, String>>): String {
+        val about = saved.find { it.second.substringBefore(' ').lowercase() in note.lowercase() }
+        if (about != null && "moved to" in note) {
+            return reply(listOf("""{"says":"$note","do":"UPDATE","id":${about.first},"text":"${about.second}","when":"${note.substringAfter("moved to ")}"}"""))
+        }
+        if (about != null && "cancelled" in note) return reply(listOf("""{"says":"$note","do":"REMOVE","id":${about.first}}"""))
+        return reply(
+            note.split(Regex("[.,\n]")).map { it.trim().replace("\"", "") }.filter { it.isNotEmpty() && !it.startsWith("um") }.map { line ->
+                add(line, if (listOf("what if", "maybe", "idea").any(line::startsWith)) "idea" else "todo")
+            },
+        )
     }
+
+    private fun add(line: String, list: String) = """{"says":"$line","do":"ADD","text":"$line","list":"$list","when":""}"""
+    private fun reply(actions: List<String>) = """{"actions":[${actions.joinToString(",")}]}"""
 }
 
 class FakeModels(start: ModelState = READY) : Models {

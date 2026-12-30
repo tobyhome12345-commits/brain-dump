@@ -105,6 +105,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v1.0.$VERSION_CODE"
+          tag="v1.1.$VERSION_CODE"
           gh release create "$tag" brain-dump.apk emulator-output/shots/*.png --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
             --notes "Tap **brain-dump.apk** to download, then open it to install. It installs over older versions and keeps your data."

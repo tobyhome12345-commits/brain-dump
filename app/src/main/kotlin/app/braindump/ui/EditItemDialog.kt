@@ -1,0 +1,150 @@
+package app.braindump.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.braindump.MainViewModel
+import app.braindump.core.Category
+import app.braindump.core.ClockTime
+import app.braindump.core.Item
+import app.braindump.core.WhenText
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Edit one saved item: its words, date, time and list. Nothing changes until Save. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EditItemDialog(vm: MainViewModel, item: Item, onClose: () -> Unit) {
+    var edited by remember(item.id) { mutableStateOf(item) }
+    var pickingDate by remember { mutableStateOf(false) }
+    var pickingTime by remember { mutableStateOf(false) }
+
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(16.dp).imePadding().navigationBarsPadding().fillMaxWidth(), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Edit", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = edited.text,
+                    onValueChange = { edited = edited.copy(text = it) },
+                    modifier = Modifier.fillMaxWidth().testTag("edit-text"),
+                    textStyle = TextStyle(fontSize = 19.sp, lineHeight = 26.sp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    shape = RoundedCornerShape(16.dp),
+                )
+                WhenRow(
+                    edited.date?.let { "Date: ${WhenText.date(it, vm.today)}" } ?: "Add a date", edited.date != null, "Clear date",
+                    onPick = { pickingDate = true }, onClear = { edited = edited.copy(date = null, part = null).withoutLooseLead() },
+                )
+                WhenRow(
+                    (edited.time?.let(WhenText::time) ?: edited.part)?.let { "Time: $it" } ?: "Add a time", edited.time != null || edited.part != null, "Clear time",
+                    onPick = { pickingTime = true }, onClear = { edited = edited.copy(time = null, part = null).withoutLooseLead() },
+                )
+                edited.time?.takeIf { !it.sure }?.let { time ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SecondButton("${WhenText.time(time)} am", { edited = edited.copy(time = time.sure(pm = false)) }, Modifier.weight(1f))
+                        SecondButton("${WhenText.time(time)} pm", { edited = edited.copy(time = time.sure(pm = true)) }, Modifier.weight(1f))
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (category in Category.entries) {
+                        val here = if (edited.hasWhen) Category.REMINDER else edited.category
+                        FilterChip(
+                            selected = category == here,
+                            onClick = { edited = edited.copy(category = category) },
+                            enabled = !edited.hasWhen || category == Category.REMINDER,
+                            label = { Text(category.title, fontSize = 17.sp) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                if (edited.hasWhen) Quiet("Things with a date or time always live in Reminders.")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondButton("Cancel", onClose, Modifier.weight(1f))
+                    BigButton("Save", { if (edited.text.isNotBlank()) { vm.edit(edited); onClose() } }, Modifier.weight(1.4f))
+                }
+            }
+        }
+    }
+    if (pickingDate) PickDate(edited.date ?: vm.today, { pickingDate = false }) { edited = edited.copy(date = it) }
+    if (pickingTime) PickTime(edited.time, { pickingTime = false }) { edited = edited.copy(time = it, part = null) }
+}
+
+private fun Item.withoutLooseLead() = if (hasWhen) this else copy(lead = null, part = null)
+
+@Composable
+private fun WhenRow(label: String, canClear: Boolean, clearLabel: String, onPick: () -> Unit, onClear: () -> Unit) {
+    Column {
+        SecondButton(label, onPick)
+        if (canClear) TextButton(onClear) { Text(clearLabel, fontSize = 16.sp) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickDate(start: LocalDate, onClose: () -> Unit, onPicked: (LocalDate) -> Unit) {
+    // The picker works in UTC midnights, whatever the phone's time zone is.
+    val state = rememberDatePickerState(initialSelectedDateMillis = start.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            TextButton({
+                state.selectedDateMillis?.let { onPicked(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                onClose()
+            }) { Text("Use this date", fontSize = 17.sp) }
+        },
+        dismissButton = { TextButton(onClose) { Text("Cancel", fontSize = 17.sp) } },
+    ) { DatePicker(state) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickTime(start: ClockTime?, onClose: () -> Unit, onPicked: (ClockTime) -> Unit) {
+    val state = rememberTimePickerState(start?.hour ?: 12, start?.minute ?: 0, is24Hour = false)
+    AlertDialog(
+        onDismissRequest = onClose,
+        text = { TimePicker(state) },
+        confirmButton = {
+            TextButton({ onPicked(ClockTime(state.hour, state.minute, sure = true)); onClose() }) { Text("Use this time", fontSize = 17.sp) }
+        },
+        dismissButton = { TextButton(onClose) { Text("Cancel", fontSize = 17.sp) } },
+    )
+}

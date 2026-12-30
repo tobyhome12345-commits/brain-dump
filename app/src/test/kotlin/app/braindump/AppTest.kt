@@ -2,11 +2,12 @@ package app.braindump
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -15,13 +16,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import app.braindump.core.Category
+import app.braindump.core.WhenText
+import app.braindump.data.DebugInfo
 import app.braindump.data.Store
 import app.braindump.model.ModelState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -33,14 +34,17 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 /**
  * Drives the real screens with a fake AI and a fake download, and takes the screenshots.
@@ -60,6 +64,7 @@ class AppTest {
     private lateinit var scope: CoroutineScope
     private var scenario: ActivityScenario<MainActivity>? = null
     private var onMobileData = false
+    private var now = LocalDateTime.of(2027, 1, 13, 10, 0)
 
     private val ramble = "um hi so much to do. finish my maths homework, text sam back about the weekend, " +
         "what if i made a comic about a time travelling hamster, dentist is tuesday at 4:15"
@@ -71,7 +76,7 @@ class AppTest {
         store = Store(file, scope)
         ai = FakeAi(store).also { it.mood = mood }
         models = FakeModels(model)
-        ApplicationProvider.getApplicationContext<BrainDumpApp>().servicesForTest = Services(store, models, ai) { onMobileData }
+        ApplicationProvider.getApplicationContext<BrainDumpApp>().servicesForTest = Services(store, models, ai, clock = { now }) { onMobileData }
         scenario = ActivityScenario.launch(MainActivity::class.java)
         ui.waitForIdle()
     }
@@ -88,10 +93,15 @@ class AppTest {
         captureScreenRoboImage("build/screenshots/$name.png")
     }
 
+    private fun saved(on: LocalDateTime = now) = store.data.value.saved.map { item ->
+        listOfNotNull("${item.category.name.first()}|${item.text}", WhenText.full(item, on.toLocalDate())).joinToString("|")
+    }
+    private fun clip() = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+        .primaryClip!!.getItemAt(0).text.toString()
+    private fun sortNow() = tap("Sort it")
     private fun type(text: String) = ui.onNodeWithTag("ramble").performTextReplacement(text)
     private fun tap(text: String) = ui.onNodeWithText(text).performClick()
     private fun see(text: String) = ui.waitUntil(5_000) { ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-    private fun scrollTo(text: String) = ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true))
 
     @Test
     fun `first launch shows size, Wi-Fi warning, progress and pause`() {
@@ -129,52 +139,244 @@ class AppTest {
     }
 
     @Test
-    fun `type, sort, edit, move, delete, save, tick, reopen`() {
+    fun `sort saves straight away and shows what it did`() {
         open()
         screenshot("04-empty")
         type(ramble)
         screenshot("05-typed")
-        tap("Sort it")
-        see("Check it over")
-        see("Finish my maths homework")
-        screenshot("06-review")
-
-        ui.onNode(hasContentDescription("Edit item") and hasText("Text sam back about the weekend")).performTextReplacement("Text Sam back")
-        ui.onAllNodesWithText("Move")[0].performClick()
-        screenshot("07-move-menu")
-        tap("To Reminders")
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Delete What if i made a comic about a time travelling hamster"))
-        ui.onNodeWithContentDescription("Delete What if i made a comic about a time travelling hamster").performClick()
-        scrollTo("um hi so much to do")
-        screenshot("08-left-out")
-        tap("Add")
-        tap("Save")
-
-        see("Saved")
-        ui.waitForIdle()
-        val saved = store.data.value.saved
-        assertEquals(
-            setOf(
-                Category.TODO to "Text Sam back",
-                Category.TODO to "Um hi so much to do",
-                Category.REMINDER to "Finish my maths homework",
-                Category.REMINDER to "Dentist is tuesday at 4:15",
-            ),
-            saved.map { it.category to it.text }.toSet(),
-        )
+        sortNow()
+        see("Added: Finish my maths homework")
+        screenshot("06-sorted-and-saved")
         assertEquals(ramble, store.data.value.originals.single().text)
         assertEquals("", store.data.value.draft)
-        ui.onNode(isToggleable() and hasText("Text Sam back")).assertIsOff().performClick().assertIsOn()
-        screenshot("09-saved")
+        assertEquals(
+            listOf("T|Finish my maths homework", "T|Text sam back about the weekend", "I|What if i made a comic about a time travelling hamster", "R|Dentist|Tue 19 Jan 4:15"),
+            saved(),
+        )
+        ui.onNodeWithText("Add").performScrollTo().performClick()
+        assertEquals("T|Um hi so much to do", saved().last())
+        tap("Saved lists")
+        screenshot("07-saved")
+        ui.onNode(isToggleable() and hasContentDescription("Done: Finish my maths homework")).assertIsOff().performClick().assertIsOn()
+        ui.onNodeWithContentDescription("Delete Um hi so much to do").performClick()
 
         open()
         tap("Saved lists")
-        ui.onNode(isToggleable() and hasText("Text Sam back")).assertIsOn()
-        ui.onNodeWithContentDescription("Delete Text Sam back").performClick()
-        ui.waitForIdle()
+        ui.onNode(isToggleable() and hasContentDescription("Done: Finish my maths homework")).assertIsOn()
+        assertEquals(4, saved().size)
+    }
+
+    @Test
+    fun `the dentist bug - moving something leaves one reminder, and undo is exact`() {
         open()
-        assertEquals(3, store.data.value.saved.size)
-        assertTrue(store.data.value.saved.none { it.text == "Text Sam back" })
+        type("Dentist 6:30 later today")
+        sortNow()
+        see("Added: Dentist, today 6:30")
+        val before = store.data.value
+        type("No dentist today, moved to tomorrow")
+        sortNow()
+        see("Updated: Dentist, tomorrow 6:30")
+        screenshot("08-updated-with-undo")
+        assertEquals(listOf("R|Dentist|Tomorrow 6:30"), saved())
+
+        tap("Undo")
+        ui.waitForIdle()
+        assertEquals(before.saved, store.data.value.saved)
+        assertEquals(before.originals, store.data.value.originals)
+        ui.onNodeWithText("No dentist today, moved to tomorrow").assertExists()
+        ui.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test
+    fun `undo brings back something that was removed`() {
+        open()
+        type("dentist friday")
+        sortNow()
+        see("Added")
+        val before = store.data.value.saved
+        type("dentist cancelled")
+        sortNow()
+        see("Removed: Dentist")
+        assertEquals(emptyList<String>(), saved())
+        tap("Undo")
+        ui.waitForIdle()
+        assertEquals(before, store.data.value.saved)
+    }
+
+    @Test
+    fun `undo goes away after 8 seconds, but not before`() {
+        open()
+        type("buy milk")
+        sortNow()
+        see("Added: Buy milk")
+        ShadowLooper.idleMainLooper(7, TimeUnit.SECONDS)
+        ui.onNodeWithText("Undo").assertExists()
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        ui.waitForIdle()
+        ui.onNodeWithText("Undo").assertDoesNotExist()
+        assertEquals(listOf("T|Buy milk"), saved())
+    }
+
+    @Test
+    fun `undo is not offered after a change by hand`() {
+        open()
+        type("buy milk")
+        sortNow()
+        see("Undo")
+        tap("Saved lists")
+        ui.onNodeWithContentDescription("Delete Buy milk").performClick()
+        tap("Dump")
+        ui.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tap an item to edit its words, date, time and list`() {
+        open()
+        type("dentist 6:30 tomorrow, buy milk")
+        sortNow()
+        see("Added")
+        tap("Saved lists")
+        tap("am or pm?")
+        screenshot("09-am-or-pm")
+        tap("6:30 pm")
+        ui.waitForIdle()
+        assertEquals(listOf("R|Dentist|Tomorrow 6:30 pm", "T|Buy milk"), saved())
+
+        tap("Dentist")
+        ui.onNodeWithTag("edit-text").performTextReplacement("Dentist with Dr Patel")
+        screenshot("10-edit")
+        ui.onAllNodesWithText("Ideas").assertCountEquals(2)
+        tap("Date: Tomorrow")
+        screenshot("11-pick-date")
+        tap("Use this date")
+        tap("Time: 6:30 pm")
+        screenshot("12-pick-time")
+        tap("Use this time")
+        tap("Save")
+        ui.waitForIdle()
+        assertEquals("R|Dentist with Dr Patel|Tomorrow 6:30 pm", saved().first())
+
+        tap("Dentist with Dr Patel")
+        tap("Clear date")
+        tap("Clear time")
+        ui.onAllNodesWithText("Ideas")[1].performClick()
+        tap("Save")
+        ui.waitForIdle()
+        assertEquals("I|Dentist with Dr Patel", saved().first())
+
+        tap("Buy milk")
+        ui.onNodeWithTag("edit-text").performTextReplacement("Something else")
+        tap("Cancel")
+        assertEquals("T|Buy milk", saved().last())
+    }
+
+    @Test
+    fun `reminders are soonest first and today moves on at midnight`() {
+        open()
+        type("swim friday, party tomorrow, judo today")
+        sortNow()
+        see("Added")
+        tap("Saved lists")
+        fun top(text: String) = ui.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("Judo") < top("Party") && top("Party") < top("Swim"))
+        see("Tomorrow")
+        now = now.plusDays(1)
+        ApplicationProvider.getApplicationContext<Context>().sendBroadcast(Intent(Intent.ACTION_TIME_TICK))
+        ShadowLooper.idleMainLooper()
+        ui.waitForIdle()
+        see("Yesterday")
+        assertTrue(ui.onAllNodesWithText("Tomorrow").fetchSemanticsNodes().size == 1)
+    }
+
+    /** Exactly what version 1.0 wrote: items without dates, original dumps with the time they were saved. */
+    @Test
+    fun `version 1_0 data is kept and gets real dates`() {
+        val monday = LocalDateTime.of(2027, 1, 11, 18, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        file.writeText(
+            """{"draft":"half a thought","saved":[
+              {"category":"REMINDER","text":"Dentist 6:30 later today","id":"a"},
+              {"category":"REMINDER","text":"No dentist today","id":"b"},
+              {"category":"REMINDER","text":"Moved to tomorrow","id":"c"},
+              {"category":"TODO","text":"Hand in form by friday","id":"d"},
+              {"category":"TODO","text":"Buy milk","done":true,"id":"e"},
+              {"category":"IDEA","text":"Comic about a hamster","id":"f"},
+              {"category":"REMINDER","text":"Vet on friday","id":"g"}],
+              "originals":[{"text":"Dentist 6:30 later today","savedAt":$monday,"id":"o1"},
+              {"text":"No dentist today, moved to tomorrow","savedAt":$monday,"id":"o2"},
+              {"text":"hand in form by friday, buy milk, comic about a hamster","savedAt":$monday,"id":"o3"}],
+              "debug":{"backend":"CPU","loadMs":1300,"useCpu":true}}""",
+        )
+        open()
+        assertEquals(
+            listOf(
+                "R|Dentist|Mon 11 Jan 6:30", "R|No dentist today", "R|Moved to tomorrow", "R|Hand in form|By Fri 15 Jan",
+                "T|Buy milk", "I|Comic about a hamster", "R|Vet on friday",
+            ),
+            saved(now.plusDays(100)),
+        )
+        val data = store.data.value
+        assertEquals(listOf("a", "b", "c", "d", "e", "f", "g"), data.saved.map { it.id })
+        assertTrue(data.saved[4].done && data.debug.useCpu)
+        assertEquals("half a thought", data.draft)
+        assertEquals(3, data.originals.size)
+        assertTrue(File(file.path + ".v1-backup").readText().contains("Dentist 6:30 later today"))
+        tap("Saved lists")
+        screenshot("13-after-update-from-1.0")
+        store.writeNow()
+        open()
+        assertEquals(data.saved, store.data.value.saved)
+    }
+
+    @Test
+    fun `items waiting in version 1_0's check screen are saved, not lost`() {
+        file.writeText(
+            """{"draft":"buy milk","review":{"original":"buy milk","items":[{"category":"TODO","text":"Buy oat milk","id":"x"}],"leftOut":["um"]}}""",
+        )
+        open()
+        assertEquals(listOf("T|Buy oat milk"), saved())
+        assertEquals("buy milk", store.data.value.originals.single().text)
+        assertEquals("", store.data.value.draft)
+    }
+
+    @Test
+    fun `AI tests run from the debug screen and never touch saved items`() {
+        open()
+        type("buy milk")
+        sortNow()
+        see("Added")
+        val before = store.data.value.copy(debug = DebugInfo())
+        ui.onNodeWithContentDescription("Debug").performClick()
+        ui.onNodeWithText("Run AI tests").performScrollTo()
+        screenshot("14-debug")
+        tap("Run AI tests")
+        see("5 of 5 passed")
+        ui.onNodeWithText("5 of 5 passed").performScrollTo()
+        screenshot("15-ai-tests")
+        ui.onNodeWithText("Copy test results").performScrollTo().performClick()
+        assertTrue("5 of 5 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertEquals(before, store.data.value.copy(debug = DebugInfo()))
+
+        ai.mood = FakeAi.Mood.BROKEN
+        ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
+        see("0 of 5 passed")
+        ui.onNodeWithText("0 of 5 passed").performScrollTo()
+        screenshot("16-ai-tests-failing")
+        assertEquals(before, store.data.value.copy(debug = DebugInfo()))
+    }
+
+    @Test
+    fun `AI tests can be stopped`() {
+        open(mood = FakeAi.Mood.NEVER_FINISHES)
+        ui.onNodeWithContentDescription("Debug").performClick()
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithText("Run AI tests").performScrollTo().performClick()
+        ui.mainClock.advanceTimeBy(500)
+        ui.waitUntil(5_000) { ai.calls == 1 }
+        ui.mainClock.advanceTimeBy(500)
+        ui.onNodeWithText("Stop tests").performScrollTo().performClick()
+        ui.mainClock.autoAdvance = true
+        ui.waitUntil(5_000) { ai.stopped }
+        see("Stopped before the end")
     }
 
     @Test
@@ -192,10 +394,10 @@ class AppTest {
         val long = (1..400).joinToString(" ") { "wash plate$it." }
         type(long)
         tap("Sort it")
-        ui.waitUntil(20_000) { store.data.value.review != null }
-        assertEquals(400, store.data.value.review!!.items.size)
+        ui.waitUntil(20_000) { store.data.value.saved.isNotEmpty() }
+        assertEquals(400, store.data.value.saved.size)
         assertTrue(ai.calls > 3)
-        assertEquals(long, store.data.value.review!!.original)
+        assertEquals(long, store.data.value.originals.single().text)
     }
 
     @Test
@@ -205,17 +407,16 @@ class AppTest {
         tap("Sort it")
         see("Your words are safe")
         assertEquals(2, ai.calls)
-        assertNull(store.data.value.review)
-        screenshot("10-ai-error")
+        assertEquals(emptyList<String>(), saved())
+        screenshot("17-ai-error")
         open()
         ui.onNodeWithText(ramble).assertExists()
         ui.onNodeWithContentDescription("Debug").performClick()
         see("rejected twice")
-        screenshot("11-debug")
+        screenshot("18-debug-error")
         tap("Copy error")
         see("Copied!")
-        val clip = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
-            .primaryClip!!.getItemAt(0).text.toString()
+        val clip = clip()
         for (part in listOf("Qwen3-1.7B-int4", "Running on: GPU", "Load time: 4.2 seconds", "Sorting time: Not yet", "rejected twice")) {
             assertTrue("$part missing from:\n$clip", part in clip)
         }
@@ -226,7 +427,7 @@ class AppTest {
         open(mood = FakeAi.Mood.BROKEN_ONCE)
         type(ramble)
         tap("Sort it")
-        see("Check it over")
+        see("Added: Finish my maths homework")
         assertEquals(2, ai.calls)
     }
 
@@ -236,7 +437,7 @@ class AppTest {
         type(ramble)
         tap("Sort it")
         see("Your words are safe")
-        assertNull(store.data.value.review)
+        assertEquals(emptyList<String>(), saved())
         assertTrue("elephant" in store.data.value.debug.lastError!!)
     }
 
@@ -258,32 +459,21 @@ class AppTest {
         ui.mainClock.advanceTimeBy(500)
         ui.waitUntil(5_000) { ai.calls == 1 }
         ui.mainClock.advanceTimeBy(500)
-        captureScreenRoboImage("build/screenshots/12-sorting.png")
+        captureScreenRoboImage("build/screenshots/19-sorting.png")
         ui.onNodeWithText("Cancel").performClick()
         ui.mainClock.autoAdvance = true
         ui.waitUntil(5_000) { ai.stopped }
         ui.onNodeWithText("Sort it").assertExists()
         ui.onNodeWithText(ramble).assertExists()
-        assertNull(store.data.value.review)
+        assertEquals(emptyList<String>(), saved())
     }
 
     @Test
-    fun `unsaved text and unsaved lists survive the app closing`() {
+    fun `half typed text survives the app closing`() {
         open()
         type("half a thought about")
         open()
         ui.onNodeWithText("half a thought about").assertExists()
-        type(ramble)
-        tap("Sort it")
-        see("Check it over")
-        ui.onNode(hasContentDescription("Edit item") and hasText("Finish my maths homework")).performTextInput("!")
-        val items = store.data.value.review!!.items
-        open()
-        see("Check it over")
-        assertEquals(items, store.data.value.review!!.items)
-        tap("Go back")
-        ui.onAllNodesWithText("Go back")[1].performClick()
-        ui.onNodeWithText(ramble).assertExists()
     }
 
     @Test
@@ -291,8 +481,7 @@ class AppTest {
         open()
         type("buy milk")
         tap("Sort it")
-        see("Check it over")
-        tap("Save")
+        see("Added")
         open(ModelState.Missing())
         tap("Saved lists")
         see("Buy milk")

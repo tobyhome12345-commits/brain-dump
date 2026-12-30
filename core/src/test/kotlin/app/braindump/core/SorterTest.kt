@@ -68,6 +68,19 @@ class SorterTest {
     }
 
     @Test
+    fun `sharing one word isn't enough to change something`() {
+        val english = Item(Category.TODO, "English homework", id = "e", changedAt = 1)
+        val note = "maths homework is due monday now"
+        for (action in listOf(update(1, note, "English homework", "monday"), add(note, "Maths homework", "todo", "monday"))) {
+            val items = sort(note, listOf(english), reply(action)).items
+            assertEquals(english, items.first())
+            assertEquals(2, items.size)
+        }
+        val kept = sort("piano cancelled", listOf(english), reply(remove(1, "piano cancelled"))).items
+        assertEquals(english, kept.first())
+    }
+
+    @Test
     fun `remove needs the person to say it is cancelled`() {
         assertThrows(BadReplyException::class.java) { sort("milk is so nice", listOf(milk), reply(remove(1, "milk is so nice")), reply(remove(1, "milk is so nice"))) }
         assertEquals(emptyList<Item>(), sort("dont need milk anymore", listOf(milk), reply(remove(1, "dont need milk anymore"))).items)
