@@ -1,0 +1,132 @@
+package app.braindump.core
+
+import java.time.LocalDate
+
+/** Works out which saved items a dump could be about. Plain code, no AI. */
+object Matcher {
+    const val MAX_CANDIDATES = 8
+    private const val MAX_RELATED = 5
+
+    private val filler = (
+        "a an the to of for and or in on at by with from about into is are was were be been it its this that these those my me i im ive " +
+            "you your we were our us he she they them his her their do does did done have has had need needs want wants gotta got get gets " +
+            "getting go going gonna um uh er ok okay so oh yeah yep lol haha hmm like just really kinda maybe perhaps also but then if what " +
+            "how please pls thanks remember forget dont don't remind reminder idea thing stuff will would could should can there as up out " +
+            "there's theres bit some any all too both w hey right well yes"
+        ).split(" ").toSet()
+
+    /** Words that only say something changed. "Moved to tomorrow" is made of nothing else. */
+    private val changing = (
+        "moved move moves moving changed change changes changing switch switched switching swap swapped instead actually now reschedule " +
+            "rescheduled rearranged rearrange postponed postpone delayed delay pushed push pushing back forward cancelled canceled cancel " +
+            "cancelling off called no not nope nah never nvm mind cant cannot wont isnt aint wait sorry make making same " +
+            "earlier later sooner anymore longer happening bother scrap skip drop dropped delete remove ditch doing keep correction " +
+            "meant mean update updated new date time day"
+        ).split(" ").toSet()
+
+    private val moveWords = Regex(
+        "\\b(?:moved?|moving|resched\\w*|rearrang\\w*|postpon\\w*|delay\\w*|push(?:ed|ing)?|chang(?:ed?|ing)|switch(?:ed)?|swap(?:ped)?|instead|" +
+            "now|earlier|later|actually|make\\s+(?:it|that)|not\\s+\\d)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val movesOnly = Regex(
+        "\\b(?:moved?|moving|resched\\w*|rearrang\\w*|postpon\\w*|delay\\w*|push(?:ed|ing)?|chang(?:ed?|ing)|switch(?:ed)?|swap(?:ped)?|instead)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val cancelWords = Regex(
+        "\\bcancel\\w*|\\bcall(?:ed|ing)?\\s+(?:it\\s+)?off\\b|\\b(?:is|its|it's|are|all)?\\s*off\\b|\\bscrap\\w*|\\bnever\\s?mind\\b|\\bnvm\\b|\\bditch\\w*" +
+            "|\\bdelete\\w*|\\bremove\\w*|\\bforget\\s+(?!to\\b)|\\bno\\s+longer\\b|\\banymore\\b|\\bany\\s+more\\b|\\bdrop\\s+the\\b" +
+            "|\\b(?:isn['’]?t|aint|ain't|not|aren['’]?t|wont|won['’]?t\\s+be)\\s+(?:happening|going\\s+ahead|on\\b(?!\\s+\\w))" +
+            "|\\b(?:don['’]?t|do\\s+not|doesn['’]?t|no)\\s+(?:need|have\\s+to|bother|want)\\b|\\bnot\\s+(?:doing|going\\s+to|bothering|needed)\\b|^\\s*no\\s+",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun saysCancelled(words: String) = cancelWords.containsMatchIn(words) && !movesOnly.containsMatchIn(words)
+    fun saysChanged(words: String) = moveWords.containsMatchIn(words)
+
+    /** The words that name a thing, without grammar, dates, or words that only say something changed. */
+    fun naming(text: String): List<String> =
+        NoteWords.tokens(text).filter { it !in filler && it !in changing && !NoteWords.isTimeWord(it) && it.none(Char::isDigit) }.distinct()
+
+    /** True when two words are the same word: endings and small typos don't matter. */
+    fun sameWord(a: String, b: String): Boolean {
+        if (a == b) return true
+        val x = stem(a)
+        val y = stem(b)
+        if (x == y) return true
+        val shorter = minOf(x.length, y.length)
+        val typos = if (shorter >= 8) 2 else if (shorter >= 5) 1 else 0
+        return typos > 0 && x[0] == y[0] && NoteWords.editDistance(x, y) <= typos
+    }
+
+    private fun stem(word: String): String {
+        for (ending in listOf("ing", "ies", "ed", "es", "s")) {
+            if (word.endsWith(ending) && word.length - ending.length >= 3) return word.removeSuffix(ending)
+        }
+        return word
+    }
+
+    /** True when both name exactly the same thing, in any word order. */
+    fun sameThing(a: String, b: String): Boolean {
+        val x = exact(a)
+        val y = exact(b)
+        return x.isNotEmpty() && x.all { w -> y.any { sameWord(w, it) } } && y.all { w -> x.any { sameWord(w, it) } }
+    }
+
+    private val articles = setOf("a", "an", "the", "my", "some", "i", "need", "to", "gotta", "got", "is")
+    private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.distinct()
+
+    private data class Score(val shared: Int, val coverage: Double) : Comparable<Score> {
+        override fun compareTo(other: Score) = compareValuesBy(this, other, { it.shared }, { it.coverage })
+    }
+
+    private fun score(item: Item, words: List<String>): Score {
+        val own = naming(item.text)
+        val shared = own.count { mine -> words.any { sameWord(mine, it) } }
+        return Score(shared, if (own.isEmpty()) 0.0 else shared.toDouble() / own.size)
+    }
+
+    /** Up to 8 saved items that might be meant: the ones that share words, then the newest. Newest first. */
+    fun candidates(dump: String, saved: List<Item>): List<Item> {
+        val open = saved.filterNot { it.done }
+        val newest = open.withIndex().sortedWith(compareByDescending<IndexedValue<Item>> { it.value.changedAt }.thenByDescending { it.index }).map { it.value }
+        val words = naming(dump)
+        val related = newest.filter { score(it, words).shared > 0 }.sortedByDescending { score(it, words) }
+        val picked = (related.take(MAX_RELATED) + newest + related).distinctBy { it.id }.take(MAX_CANDIDATES)
+        return newest.filter { it in picked }
+    }
+
+    sealed interface Meant {
+        data class Clear(val item: Item) : Meant
+        /** Two or more items fit equally well. */
+        data object Unclear : Meant
+        /** The words name something, but nothing saved matches it. */
+        data object NothingSaved : Meant
+    }
+
+    /** Which one saved item [words] are about, judged without the AI. */
+    fun meant(words: String, saved: List<Item>, today: LocalDate, found: FoundWhen): Meant {
+        val open = saved.filterNot { it.done }
+        val named = naming(words)
+        val scored = open.map { it to score(it, named) }.filter { it.second.shared > 0 }
+        if (scored.isEmpty()) {
+            if (named.isNotEmpty()) return Meant.NothingSaved
+            // "actually make it 7": can only mean the thing from the latest dump.
+            val newest = open.maxOfOrNull { it.changedAt } ?: return Meant.NothingSaved
+            val latest = open.filter { it.changedAt == newest }
+            val fitting = latest.filter { if (found.time != null || found.shiftMinutes != null) it.time != null else it.hasWhen }.ifEmpty { latest }
+            return fitting.singleOrNull()?.let { Meant.Clear(it) } ?: Meant.Unclear
+        }
+        val best = scored.maxOf { it.second }
+        val top = scored.filter { it.second.compareTo(best) == 0 }.map { it.first }
+        if (top.size == 1) return Meant.Clear(top.single())
+        // Same name twice: a mentioned day can still tell them apart ("tomorrow's dentist is cancelled").
+        val sameDay = top.filter { it.date != null && it.date in datesIn(words, today) }
+        return sameDay.singleOrNull()?.let { Meant.Clear(it) } ?: Meant.Unclear
+    }
+
+    private fun datesIn(words: String, today: LocalDate): Set<LocalDate> {
+        val parser = WhenParser(today.atStartOfDay())
+        return words.split(Regex("[,.;]|\\bto\\b|\\bnow\\b|\\binstead\\b")).mapNotNull { parser.find(it).date }.toSet()
+    }
+}

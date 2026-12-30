@@ -1,27 +1,213 @@
 package app.braindump.core
 
-/** Runs a ramble through the AI: split, ask, check, retry once, give up with a clear error. */
-class Sorter(private val ai: TextAi) {
+import java.time.LocalDateTime
 
-    suspend fun sort(text: String, onPart: (part: Int, total: Int) -> Unit = { _, _ -> }): SortResult {
-        val parts = TextSplitter.split(text)
-        val all = mutableListOf<SortedItem>()
+/**
+ * Turns a dump into changes to the saved items: pick related items, ask the AI, check, retry once, give up with a clear error.
+ * It only works on copies. Nothing is saved here.
+ */
+class Sorter(
+    private val ai: TextAi,
+    private val dayFirst: Boolean = true,
+    private val clock: () -> LocalDateTime = LocalDateTime::now,
+) {
+    /** [dumpNumber] marks which items this dump touched, so "actually make it 7" can find the newest one. */
+    suspend fun sort(
+        note: String,
+        saved: List<Item>,
+        dumpNumber: Long,
+        onPart: (part: Int, total: Int) -> Unit = { _, _ -> },
+    ): DumpResult {
+        val now = clock()
+        val parts = TextSplitter.split(note)
+        var items = saved
+        val touched = mutableListOf<Change>()
+        val covered = mutableListOf<String>()
         parts.forEachIndexed { index, part ->
             onPart(index + 1, parts.size)
-            all += sortPart(part)
+            val done = sortPart(part, items, dumpNumber, now)
+            items = done.items
+            touched += done.changes
+            covered += done.covered
         }
-        val items = all.distinctBy { it.text.lowercase() }
-        return SortResult(items, LeftOut.find(text, items.map { it.text }))
+        return DumpResult(items, summary(saved, items, touched), LeftOut.find(note, covered))
     }
 
-    private suspend fun sortPart(notes: String): List<SortedItem> {
-        val first = ai.generate(Prompt.user(notes), attempt = 0)
+    private class PartDone(val items: List<Item>, val changes: List<Change>, val covered: List<String>)
+
+    private suspend fun sortPart(note: String, saved: List<Item>, dumpNumber: Long, now: LocalDateTime): PartDone {
+        val candidates = Matcher.candidates(note, saved)
+        val today = now.toLocalDate()
+        fun use(reply: String): PartDone {
+            val actions = ReplyReader.read(reply, note, candidates)
+            val applier = Applier(saved, dumpNumber, now, dayFirst, reply)
+            actions.forEach(applier::apply)
+            return PartDone(applier.items, applier.changes, actions.flatMap { listOf(it.says, (it as? Action.Add)?.text.orEmpty()) })
+        }
         val problem = try {
-            return ReplyChecker.check(first, notes)
+            return use(ai.generate(Prompt.request(note, candidates, today), attempt = 0))
         } catch (e: BadReplyException) {
             e.problem
         }
-        val second = ai.generate(Prompt.retry(notes, problem), attempt = 1)
-        return ReplyChecker.check(second, notes)
+        return use(ai.generate(Prompt.request(note, candidates, today, problem), attempt = 1))
+    }
+
+    /** One line per item for the whole dump, even if two parts of a long ramble touched the same thing. */
+    private fun summary(before: List<Item>, after: List<Item>, touched: List<Change>): List<Change> {
+        val old = before.associateBy { it.id }
+        val new = after.associateBy { it.id }
+        return touched.map { (it.before ?: it.after)!!.id }.distinct().mapNotNull { id ->
+            val was = old[id]
+            val now = new[id]
+            when {
+                was == null && now == null -> null
+                was == null -> Change(ChangeKind.ADDED, null, now)
+                now == null -> Change(ChangeKind.REMOVED, was, null)
+                was == now -> Change(ChangeKind.ALREADY_SAVED, was, now)
+                else -> Change(ChangeKind.UPDATED, was, now)
+            }
+        }
     }
 }
+
+/** Checks each action against the person's own words, then applies it to a copy of the list. */
+private class Applier(
+    private val saved: List<Item>,
+    private val dumpNumber: Long,
+    private val now: LocalDateTime,
+    dayFirst: Boolean,
+    private val reply: String,
+) {
+    var items = saved
+        private set
+    val changes = mutableListOf<Change>()
+    private val parser = WhenParser(now, dayFirst)
+    private val changedIds = mutableSetOf<String>()
+
+    private fun bad(problem: String): Nothing = throw BadReplyException(problem, reply)
+
+    fun apply(action: Action) {
+        val found = whenIn(action)
+        val meant = Matcher.meant(action.says, saved, now.toLocalDate(), found)
+        when (action) {
+            is Action.Add -> add(action, found, meant)
+            is Action.Update -> when (meant) {
+                is Matcher.Meant.Clear -> {
+                    if (meant.item.id != action.item.id) bad("\"${action.says}\" is not about \"${action.item.text}\"")
+                    update(action.item, action.text, found, action.says)
+                }
+                Matcher.Meant.Unclear -> addWords(action.says, found)
+                Matcher.Meant.NothingSaved -> addWords(action.says, found)
+            }
+            is Action.Remove -> when (meant) {
+                is Matcher.Meant.Clear -> {
+                    if (meant.item.id != action.item.id) bad("\"${action.says}\" is not about \"${action.item.text}\"")
+                    if (!Matcher.saysCancelled(action.says)) bad("\"${action.says}\" does not say it is cancelled, so it must be an UPDATE")
+                    changeOnce(action.item)
+                    items = items.filterNot { it.id == action.item.id }
+                    changes += Change(ChangeKind.REMOVED, action.item, null)
+                }
+                else -> addWords(action.says, found)
+            }
+        }
+    }
+
+    /** The AI picks out the words. Code reads them, and looks at the whole phrase for anything the AI missed. */
+    private fun whenIn(action: Action): FoundWhen {
+        val picked = when (action) {
+            is Action.Add -> action.whenWords
+            is Action.Update -> action.whenWords
+            is Action.Remove -> ""
+        }
+        val fromAi = if (picked.isBlank()) FoundWhen(rest = "") else parser.find(picked, onlyWhenWords = true)
+        val fromPhrase = parser.find(action.says)
+        if (fromAi.isEmpty) return fromPhrase
+        if (action !is Action.Add) return fromAi
+        return fromAi.copy(
+            date = fromAi.date ?: fromPhrase.date,
+            time = fromAi.time ?: fromPhrase.time,
+            lead = fromAi.lead ?: fromPhrase.lead,
+        )
+    }
+
+    private fun add(action: Action.Add, found: FoundWhen, meant: Matcher.Meant) {
+        val text = clean(action.text)
+        if (Matcher.naming(text).isEmpty()) bad("\"${action.text}\" does not make sense by itself")
+        val clear = (meant as? Matcher.Meant.Clear)?.item
+        if (clear != null && Matcher.saysChanged(action.says) && !found.isEmpty) {
+            bad("\"${action.says}\" changes the saved thing \"${clear.text}\", so it must be an UPDATE")
+        }
+        if (clear != null && Matcher.saysCancelled(action.says)) {
+            bad("\"${action.says}\" is about the saved thing \"${clear.text}\", so it must be a REMOVE")
+        }
+        val same = items.firstOrNull { !it.done && Matcher.sameThing(it.text, text) }
+        if (same != null) {
+            val adds = (found.date != null && same.date == null) || (found.time != null && same.time == null)
+            val clashes = (found.date != null && same.date != null && found.date != same.date) ||
+                (found.time != null && same.time != null && found.time.following(same.time) != same.time)
+            if (!clashes) {
+                if (adds) update(same, same.text, found, action.says) else changes += Change(ChangeKind.ALREADY_SAVED, same, same)
+                return
+            }
+        }
+        insert(text, action.category, found)
+    }
+
+    /** It isn't clear which saved item was meant, so nothing is changed and the person's own words are kept. */
+    private fun addWords(words: String, found: FoundWhen) {
+        // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
+        val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
+        val text = if (whole) words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase) else clean(words)
+        insert(text, Category.TODO, found)
+    }
+
+    private fun insert(text: String, category: Category, found: FoundWhen) {
+        val item = Item(
+            category = category, text = text, date = found.date, time = found.time,
+            part = found.part, lead = found.lead, changedAt = dumpNumber,
+        ).filed()
+        if (items.any { !it.done && it.date == item.date && it.time == item.time && Matcher.sameThing(it.text, text) }) return
+        items = items + item
+        changes += Change(ChangeKind.ADDED, null, item)
+    }
+
+    /** Changes only what was mentioned. */
+    private fun update(item: Item, newText: String, found: FoundWhen, says: String) {
+        changeOnce(item)
+        var after = item
+        if (found.shiftMinutes != null) after = after.shifted(found.shiftMinutes) ?: after
+        found.date?.let { after = after.copy(date = it) }
+        found.time?.let { after = after.copy(time = it.following(item.time), part = null) }
+        if (found.part != null && item.time == null) after = after.copy(part = found.part)
+        if (!found.isEmpty) after = after.copy(lead = found.lead)
+
+        val text = clean(newText)
+        val oldWords = Matcher.naming(item.text)
+        val newWords = Matcher.naming(text)
+        val keepsOld = oldWords.all { old -> newWords.any { Matcher.sameWord(old, it) } }
+        // A new time isn't a reason to rename something, unless the new name only adds to the old one.
+        val rename = newWords.isNotEmpty() && !Matcher.sameThing(item.text, text) && (found.isEmpty || keepsOld)
+        if (rename) after = after.copy(text = text)
+        if (after == item) {
+            if (Matcher.saysChanged(says) && found.isEmpty) bad("the UPDATE of \"${item.text}\" did not change anything")
+            changes += Change(ChangeKind.ALREADY_SAVED, item, item)
+            return
+        }
+        after = after.copy(changedAt = dumpNumber).filed()
+        items = items.map { if (it.id == item.id) after else it }
+        changes += Change(ChangeKind.UPDATED, item, after)
+    }
+
+    private fun changeOnce(item: Item) {
+        if (!changedIds.add(item.id)) bad("two actions changed \"${item.text}\". Use one action for one thing")
+    }
+
+    /** The date and time are stored separately, so they don't belong in the text as well. */
+    private fun clean(text: String): String {
+        val rest = parser.find(text).rest
+        return (if (Matcher.naming(rest).isEmpty()) text else rest).trim().trimEnd('.', ',', ';').replaceFirstChar(Char::uppercase)
+    }
+}
+
+/** Anything with a date or time belongs in Reminders. */
+fun Item.filed(): Item = if (hasWhen) copy(category = Category.REMINDER) else this

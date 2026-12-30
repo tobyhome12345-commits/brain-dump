@@ -2,7 +2,7 @@
 
 package app.braindump.ai
 
-import app.braindump.core.Prompt
+import app.braindump.core.AiRequest
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
@@ -20,14 +20,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * One question, one answer, in a brand new conversation.
  *
- * [forceJson] makes LiteRT-LM only pick words that fit [Prompt.JSON_SCHEMA].
+ * [forceJson] makes LiteRT-LM only pick words that fit the request's JSON schema.
  * Cancelling the coroutine stops the model. LiteRT-LM's own Flow does not do that (its awaitClose is
  * empty), so this uses the callback version and calls cancelProcess itself.
  */
-suspend fun Engine.ask(userPrompt: String, attempt: Int, forceJson: Boolean): String {
+suspend fun Engine.ask(request: AiRequest, attempt: Int, forceJson: Boolean): String {
     val config = ConversationConfig(
-        systemInstruction = Contents.of(Prompt.SYSTEM),
-        initialMessages = Prompt.EXAMPLES.flatMap { (notes, reply) -> listOf(Message.user(notes), Message.model(reply)) },
+        systemInstruction = Contents.of(request.system),
+        initialMessages = request.examples.flatMap { (question, reply) -> listOf(Message.user(question), Message.model(reply)) },
         // First try: always the most likely word. Retry: a little variety, so it doesn't repeat its mistake.
         samplerConfig = SamplerConfig(topK = if (attempt == 0) 1 else 20, topP = 0.9, temperature = 0.3),
         extraContext = mapOf("enable_thinking" to false),
@@ -41,7 +41,7 @@ suspend fun Engine.ask(userPrompt: String, attempt: Int, forceJson: Boolean): St
     var started = false
     try {
         conversation.sendMessageStream(
-            userPrompt,
+            request.user,
             object : MessageCallback {
                 override fun onMessage(message: Message) {
                     reply.append(message.contents.toString())
@@ -55,7 +55,7 @@ suspend fun Engine.ask(userPrompt: String, attempt: Int, forceJson: Boolean): St
                     finished.completeExceptionally(throwable)
                 }
             },
-            responseFormat = if (forceJson) ResponseFormat.json(Prompt.JSON_SCHEMA) else null,
+            responseFormat = if (forceJson) ResponseFormat.json(request.jsonSchema) else null,
         )
         started = true
         finished.await()

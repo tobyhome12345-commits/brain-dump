@@ -63,7 +63,7 @@ class NoteWords(notes: String) {
             "sunday" to listOf("sun"), "january" to listOf("jan"), "february" to listOf("feb"),
             "august" to listOf("aug"), "september" to listOf("sep", "sept"), "october" to listOf("oct"),
             "november" to listOf("nov"), "december" to listOf("dec"),
-            "tomorrow" to listOf("tmrw", "tmr", "tomoz", "2moro"), "tonight" to listOf("tonite"),
+            "tomorrow" to listOf("tmrw", "tmr", "tmro", "tomoz", "2moro", "2morrow"), "tonight" to listOf("tonite"),
             "because" to listOf("cos", "cuz", "bc"), "homework" to listOf("hw"), "birthday" to listOf("bday"),
             "please" to listOf("pls", "plz"), "people" to listOf("ppl"), "with" to listOf("w"),
             "something" to listOf("smth", "sth"), "before" to listOf("b4"), "though" to listOf("tho"),
@@ -76,6 +76,11 @@ class NoteWords(notes: String) {
                 "sixteen seventeen eighteen nineteen twenty"
             ).split(" ").withIndex().associate { (value, word) -> word to value.toLong() } +
             mapOf("thirty" to 30L, "forty" to 40L, "fifty" to 50L, "sixty" to 60L, "ninety" to 90L, "hundred" to 100L)
+
+        fun isTimeWord(word: String) = word in timeWords || shorthand.any { (full, short) -> full in timeWords && word in short } ||
+            word in dayTypos
+
+        private val dayTypos = "tomorow tommorow tommorrow tomorro tmro 2morrow 2day 2nite wednsday wensday saterday half quarter past".split(" ").toSet()
 
         private fun numberValue(word: String): Long? = word.toLongOrNull() ?: numberWords[word]
 

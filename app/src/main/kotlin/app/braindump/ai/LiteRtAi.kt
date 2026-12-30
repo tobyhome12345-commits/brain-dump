@@ -3,6 +3,7 @@ package app.braindump.ai
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import app.braindump.core.AiRequest
 import app.braindump.core.TextAi
 import app.braindump.data.DebugInfo
 import app.braindump.data.Store
@@ -51,11 +52,11 @@ class LiteRtAi(private val context: Context, private val store: Store) : PhoneAi
 
     override suspend fun unload() = onAiThread { close() }
 
-    override suspend fun generate(userPrompt: String, attempt: Int): String = onAiThread {
+    override suspend fun generate(request: AiRequest, attempt: Int): String = onAiThread {
         while (true) {
             val current = checkNotNull(loaded) { "The AI is not loaded" }
             try {
-                return@onAiThread guardGpu(current.onGpu) { current.engine.ask(userPrompt, attempt, forceJson) }
+                return@onAiThread guardGpu(current.onGpu) { current.engine.ask(request, attempt, forceJson) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
