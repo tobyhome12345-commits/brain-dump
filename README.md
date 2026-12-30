@@ -40,10 +40,12 @@ The result is saved straight away, with Undo for 8 seconds. Every original dump 
 `ci/ai-tests.sh` runs the real model file through the app's own prompt, settings and checks on a desktop CPU (needs Java 25):
 
 ```
-ci/ai-tests.sh model.litertlm practice    # 40 tests used for improving it
+ci/ai-tests.sh model.litertlm practice    # 42 tests used for improving it
 ci/ai-tests.sh model.litertlm secret      # 20 tests that only report pass or fail
 ci/ai-tests.sh model.litertlm must        # the 5 that must always pass
 ```
+
+Version 1.1 on Qwen3-1.7B: 42 of 42 practice, 20 of 20 secret, must-pass 5 of 5 five times in a row, no wrong item changed.
 
 The secret tests must not be used for tuning. If one has to be opened to find a problem, replace it with a new one.
 The debug screen's **Run AI tests** button runs the 5 must-pass tests on the phone, with made-up items only.
