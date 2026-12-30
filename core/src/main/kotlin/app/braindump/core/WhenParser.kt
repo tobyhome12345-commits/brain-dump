@@ -104,7 +104,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
                 // "tomorrow night" and "in the evening" are times. "movie night" is not.
                 match.groupValues[1].isNotBlank() || (match.range.first > 0 && used.getOrElse(match.range.first - 1) { false }) ||
                     left.substring(0, match.range.first).isBlank() || usedJustBefore(used, text, match.range.first)
-            }?.let { match -> take(match); match.groupValues[2].lowercase() }
+            }?.let { match -> match.groupValues[2].lowercase().also { take(match) } }
         }
         time = time?.let { settle(it, part) }
         return FoundWhen(date, time, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, tidy(left.toString(), text, used))
@@ -210,7 +210,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         for (i in original.indices) if (!used[i]) kept[i] = original[i]
         return kept.toString()
             .replace(Regex("\\(\\s*\\)"), " ")
-            .replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.!?;:)])"), "$1")
+            .replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.!?;:)])"), "$1").trim()
             .replace(DANGLING_END, "").replace(DANGLING_START, "")
             .trim(' ', ',', '.', ';', ':', '-')
     }
@@ -252,12 +252,12 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
 
         private val NOON = Regex("$LEAD(?:12\\s+)?(?:noon|midday)\\b", ignore)
         private val MIDNIGHT = Regex("$LEAD(?:12\\s+)?midnight\\b", ignore)
-        private val PAST_TO = Regex("$LEAD(a quarter|quarter|(?:\\d{1,2}|five|ten|twenty)(?:\\s*min(?:ute)?s)?)\\s+(past|to)\\s+($HOUR)\\b$AMPM?", ignore)
+        private val PAST_TO = Regex("$LEAD(a quarter|quarter|(?:5|10|20|25|five|ten|twenty)|\\d{1,2}\\s*min(?:ute)?s)\\s+(past|to)\\s+($HOUR)\\b$AMPM?", ignore)
         private val HALF = Regex("$LEAD\\bhalf\\s+(?:past\\s+)?($HOUR)\\b$AMPM?(?!\\s*(?:hours?|days?|price))", ignore)
         private val COLON = Regex("$LEAD(?<![\\d:£$.])(\\d{1,2})[:.](\\d{2})(?![\\d%])$AMPM?", ignore)
         private val AM_PM = Regex("$LEAD(?<![\\d:.£$])(\\d{1,4})$AMPM", ignore)
         private val O_CLOCK = Regex("$LEAD($HOUR)\\s*(?:o['’]?\\s?clock|ish)\\b", ignore)
-        private val AT_HOUR = Regex("\\b(at|@|by|before|until|till|til|after|from|around)\\s+($HOUR)\\b$NOT_A_COUNT", ignore)
+        private val AT_HOUR = Regex("(?<!\\blook\\s)(?<!\\blooking\\s)\\b(at|@|by|before|until|till|til|after|from|around)\\s+($HOUR)\\b$NOT_A_COUNT", ignore)
         private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT", ignore)
         private val PART = Regex("\\b((?:in\\s+the|at|this)\\s+)?(morning|afternoon|evening|night)\\b", ignore)
 

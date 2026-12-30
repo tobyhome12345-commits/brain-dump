@@ -54,9 +54,10 @@ object Matcher {
         val x = stem(a)
         val y = stem(b)
         if (x == y) return true
+        if (a.any(Char::isDigit) || b.any(Char::isDigit) || a[0] != b[0]) return false
         val shorter = minOf(x.length, y.length)
         val typos = if (shorter >= 8) 2 else if (shorter >= 5) 1 else 0
-        return typos > 0 && x[0] == y[0] && NoteWords.editDistance(x, y) <= typos
+        return (typos > 0 && NoteWords.editDistance(x, y) <= typos) || (minOf(a.length, b.length) >= 6 && NoteWords.editDistance(a, b) <= 1)
     }
 
     private fun stem(word: String): String {
@@ -66,15 +67,15 @@ object Matcher {
         return word
     }
 
-    /** True when both name exactly the same thing, in any word order. */
+    /** True when both name exactly the same thing. Word order and endings don't matter, but a different word does. */
     fun sameThing(a: String, b: String): Boolean {
         val x = exact(a)
         val y = exact(b)
-        return x.isNotEmpty() && x.all { w -> y.any { sameWord(w, it) } } && y.all { w -> x.any { sameWord(w, it) } }
+        return x.isNotEmpty() && x == y
     }
 
     private val articles = setOf("a", "an", "the", "my", "some", "i", "need", "to", "gotta", "got", "is")
-    private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.distinct()
+    private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.map(::stem).toSet()
 
     private data class Score(val shared: Int, val coverage: Double) : Comparable<Score> {
         override fun compareTo(other: Score) = compareValuesBy(this, other, { it.shared }, { it.coverage })

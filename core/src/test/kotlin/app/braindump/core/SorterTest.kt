@@ -1,0 +1,192 @@
+package app.braindump.core
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+
+/** Checks everything around the AI with scripted replies. The real AI is tested by ci/ai-tests.sh. */
+class SorterTest {
+    private val now = LocalDateTime.of(2027, 1, 13, 10, 0)
+    private val today = now.toLocalDate()
+
+    private class ScriptedAi(vararg val replies: String) : TextAi {
+        val requests = mutableListOf<AiRequest>()
+        override suspend fun generate(request: AiRequest, attempt: Int): String {
+            requests += request
+            return replies[requests.size - 1]
+        }
+    }
+
+    private fun add(says: String, text: String = says, list: String = "todo", time: String = "") =
+        """{"says":"$says","do":"ADD","text":"$text","list":"$list","when":"$time"}"""
+    private fun update(id: Int, says: String, text: String, time: String = "") =
+        """{"says":"$says","do":"UPDATE","id":$id,"text":"$text","when":"$time"}"""
+    private fun remove(id: Int, says: String) = """{"says":"$says","do":"REMOVE","id":$id}"""
+    private fun reply(vararg actions: String) = """{"actions":[${actions.joinToString(",")}]}"""
+
+    private fun sort(note: String, saved: List<Item>, vararg replies: String): DumpResult {
+        lateinit var result: DumpResult
+        runTest { result = Sorter(ScriptedAi(*replies)) { now }.sort(note, saved, 99) }
+        return result
+    }
+
+    private fun show(items: List<Item>) = items.map(AiCaseRunner::show)
+
+    private val mia = Item(Category.REMINDER, "Dentist for Mia", id = "mia", date = today.plusDays(1), time = ClockTime(10, 0, true), changedAt = 1)
+    private val leo = Item(Category.REMINDER, "Dentist for Leo", id = "leo", date = today.plusDays(2), time = ClockTime(15, 0, true), changedAt = 2)
+    private val milk = Item(Category.TODO, "Buy milk", id = "milk", changedAt = 3)
+
+    @Test
+    fun `an update changes only what was mentioned`() {
+        val result = sort("mias dentist moved to friday", listOf(mia, milk), reply(update(2, "mias dentist moved to friday", "Dentist", "friday")))
+        assertEquals(listOf(mia.copy(date = today.plusDays(2), changedAt = 99), milk), result.items)
+        assertEquals(listOf(ChangeKind.UPDATED), result.changes.map { it.kind })
+    }
+
+    @Test
+    fun `picking the wrong saved item is refused, twice means an error`() {
+        val wrong = reply(update(1, "leos dentist is now monday", "Dentist for Leo", "monday"))
+        // Newest first, so 1 is milk.
+        assertThrows(BadReplyException::class.java) { sort("leos dentist is now monday", listOf(mia, leo, milk), wrong, wrong) }
+    }
+
+    @Test
+    fun `when it isn't clear which one, nothing saved changes`() {
+        val note = "the dentist moved to monday"
+        for (action in listOf(update(1, note, "Dentist", "monday"), add(note, "Dentist", "reminder", "monday"))) {
+            val items = sort(note, listOf(mia, leo), reply(action)).items
+            assertEquals(listOf(mia, leo), items.take(2))
+            assertEquals(3, items.size)
+            assertEquals(today.plusDays(5), items.last().date)
+        }
+        val gone = sort("dentist cancelled", listOf(mia, leo), reply(remove(1, "dentist cancelled"))).items
+        assertEquals(listOf(mia, leo), gone.take(2))
+    }
+
+    @Test
+    fun `remove needs the person to say it is cancelled`() {
+        assertThrows(BadReplyException::class.java) { sort("milk is so nice", listOf(milk), reply(remove(1, "milk is so nice")), reply(remove(1, "milk is so nice"))) }
+        assertEquals(emptyList<Item>(), sort("dont need milk anymore", listOf(milk), reply(remove(1, "dont need milk anymore"))).items)
+    }
+
+    @Test
+    fun `not today, moved to tomorrow is a move even if the AI says remove`() {
+        val dentist = mia.copy(text = "Dentist", date = today)
+        val note = "no dentist today, moved to tomorrow"
+        for (answer in listOf(
+            reply(remove(1, note)),
+            reply(remove(1, "no dentist today"), update(1, "moved to tomorrow", "Dentist", "tomorrow")),
+        )) assertEquals(listOf(dentist.copy(date = today.plusDays(1), changedAt = 99)), sort(note, listOf(dentist), answer).items)
+    }
+
+    @Test
+    fun `an item must make sense by itself`() {
+        val alone = reply(add("moved to tomorrow", "Moved to tomorrow", "reminder", "tomorrow"))
+        assertThrows(BadReplyException::class.java) { sort("moved to tomorrow", emptyList(), alone, alone) }
+    }
+
+    @Test
+    fun `duplicates are skipped and a new time is added to the saved one`() {
+        val same = sort("buy milk", listOf(milk), reply(add("buy milk")))
+        assertEquals(listOf(milk), same.items)
+        assertEquals(listOf(ChangeKind.ALREADY_SAVED), same.changes.map { it.kind })
+        assertEquals(listOf("R|Buy milk|5:00 pm"), show(sort("buy milk at 5pm", listOf(milk), reply(add("buy milk at 5pm", "Buy milk", time = "5pm"))).items))
+        // Ticked off things are finished, so the same thing can be added again.
+        assertEquals(2, sort("buy milk", listOf(milk.copy(done = true)), reply(add("buy milk"))).items.size)
+    }
+
+    @Test
+    fun `made up words never get saved`() {
+        val result = sort("call nan", listOf(milk), reply(add("call nan", "Call nan about the urgent party", time = "friday")))
+        assertEquals(listOf("T|Buy milk", "T|Call nan"), show(result.items))
+        // The AI going through the saved list as well is ignored.
+        assertEquals(listOf(milk), sort("call nan", listOf(milk), reply(add("call nan"), remove(1, "buy milk"))).items.take(1))
+    }
+
+    @Test
+    fun `details the AI drops are kept`() {
+        assertEquals(listOf("T|Text maya the new song list"), show(sort("text maya the new song list", emptyList(), reply(add("text maya the new song list", "Song list"))).items))
+    }
+
+    @Test
+    fun `broken replies are retried once, then an error`() {
+        val good = reply(add("buy bread"))
+        val ai = ScriptedAi("{oops", good)
+        runTest { assertEquals(1, Sorter(ai) { now }.sort("buy bread", emptyList(), 1).items.size) }
+        assertTrue("not valid JSON" in ai.requests[1].user)
+        for (broken in listOf(
+            "", "Sure!", "[]", "null", "{\"actions\":[", """{"actions":[]}""", """{"actions":[{}]}""", """{"actions":["buy bread"]}""",
+            """{"actions":[${add("buy bread")}],"extra":1}""", "$good Hope that helps!",
+            reply(add("buy bread", list = "shopping")), reply(add("buy bread").replace("ADD", "DELETE")),
+            reply(update(1, "buy bread", "Buy bread")), reply(remove(0, "buy bread")), reply(add("buy bread").replace("\"todo\"", "5")),
+        )) assertThrows(broken, BadReplyException::class.java) { sort("buy bread", emptyList(), broken, broken) }
+    }
+
+    @Test
+    fun `it means the thing from the last dump`() {
+        val dinner = Item(Category.REMINDER, "Dinner", id = "d", date = today, time = ClockTime(18, 30, true), changedAt = 5)
+        val saved = listOf(dinner, milk)
+        assertEquals("R|Dinner|Today 7:00 pm", show(sort("make it 7", saved, reply(update(1, "make it 7", "Dinner", "7"))).items).first())
+        // Two new things with times: it could be either, so neither changes.
+        val two = listOf(dinner, leo.copy(changedAt = 5))
+        assertEquals(two, sort("make it 7", two, reply(update(1, "make it 7", "Dinner", "7"))).items.take(2))
+    }
+
+    @Test
+    fun `at most 8 saved items are sent, related ones first`() {
+        val lots = (1..50).map { Item(Category.TODO, "Job number $it", id = "$it", changedAt = it.toLong()) }
+        val old = listOf(Item(Category.REMINDER, "Swimming lesson", id = "swim")) + lots
+        val picked = Matcher.candidates("swimmin moved to friday", old)
+        assertEquals(8, picked.size)
+        assertEquals("swim", picked.last().id)
+        assertEquals("50", picked.first().id)
+        assertFalse(Matcher.candidates("swimming", listOf(milk.copy(done = true))).any())
+    }
+
+    @Test
+    fun `phrases the AI skipped are reported`() {
+        val result = sort("feeling tired. buy bread, need to charge my headphones", emptyList(), reply(add("buy bread")))
+        assertEquals(listOf("feeling tired", "need to charge my headphones"), result.skipped)
+    }
+
+    @Test
+    fun `a very long ramble is sorted in parts with nothing lost`() = runTest {
+        fun name(i: Int) = "buy ${"abcdefghij"[i / 100]}x${"abcdefghij"[i / 10 % 10]}q${"abcdefghij"[i % 10]}"
+        val ramble = (0 until 600).joinToString(" ") { "${name(it)}." }
+        val echo = object : TextAi {
+            override suspend fun generate(request: AiRequest, attempt: Int) =
+                reply(*Regex("buy \\w+(?=\\.)").findAll(request.user.substringAfter("Note:")).map { add(it.value) }.toList().toTypedArray())
+        }
+        val progress = mutableListOf<Pair<Int, Int>>()
+        val result = Sorter(echo) { now }.sort(ramble, emptyList(), 1) { part, total -> progress += part to total }
+        assertEquals(600, result.items.size)
+        assertEquals(emptyList<String>(), result.skipped)
+        assertTrue(progress.size > 5)
+        assertEquals(progress.size to progress.size, progress.last())
+    }
+
+    @Test
+    fun `splitter keeps every character that is not a space`() {
+        fun squash(text: String) = text.filterNot { it.isWhitespace() }
+        for (text in listOf("", "   ", "short", "a".repeat(5000), "word ".repeat(2000), "😀".repeat(3000), "One. Two!\nThree, four; five? ".repeat(200))) {
+            val parts = TextSplitter.split(text)
+            assertEquals(squash(text), squash(parts.joinToString("")))
+            assertTrue(parts.all { it.length in 1..TextSplitter.MAX_PART })
+            assertTrue(parts.none { it.first().isLowSurrogate() })
+        }
+    }
+
+    @Test
+    fun `the tests themselves are well formed`() {
+        assertEquals(40, PRACTICE.size)
+        assertEquals(20, SECRET.size)
+        assertEquals(60, (PRACTICE + SECRET).map { it.dumps }.distinct().size)
+        // No test sentence is in the AI's instructions.
+        val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
+        for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)
+    }
+}

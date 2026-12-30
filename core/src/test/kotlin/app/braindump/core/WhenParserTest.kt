@@ -1,0 +1,139 @@
+package app.braindump.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+class WhenParserTest {
+    // A Wednesday.
+    private val now = LocalDateTime.of(2027, 1, 13, 10, 0)
+    private val today = now.toLocalDate()
+
+    private fun found(text: String, loose: Boolean = false, at: LocalDateTime = now) = WhenParser(at).find(text, loose)
+    private fun show(text: String, loose: Boolean = false): String = found(text, loose).run {
+        listOfNotNull(date?.let { "+${it.toEpochDay() - today.toEpochDay()}" }, time?.let(WhenText::time), part, lead, "[$rest]").joinToString(" ")
+    }
+
+    @Test
+    fun `reads days`() {
+        for ((text, expected) in mapOf(
+            "Dentist tomorrow" to "+1 [Dentist]",
+            "dentist tmrw" to "+1 [dentist]",
+            "swim the day after tomorrow" to "+2 [swim]",
+            "swim friday" to "+2 [swim]",
+            "swim on wednesday" to "+7 [swim]",
+            "swim next friday" to "+9 [swim]",
+            "swim in 3 days" to "+3 [swim]",
+            "swim in two weeks" to "+14 [swim]",
+            "mums birthday is on the 20th" to "+7 [mums birthday]",
+            "trip on the 3rd" to "+21 [trip]",
+            "trip 2nd of march" to "+48 [trip]",
+            "trip feb 1" to "+19 [trip]",
+            "trip 1/2" to "+19 [trip]",
+            "trip january 5th" to "+357 [trip]",
+            "hand in form by friday" to "+2 by [hand in form]",
+        )) assertEquals(text, expected, show(text))
+    }
+
+    @Test
+    fun `reads times and never guesses am or pm`() {
+        for ((text, expected) in mapOf(
+            "Dentist 6:30 later today" to "+0 6:30 [Dentist]",
+            "trash at 5am" to "5:00 am [trash]",
+            "trash at 5 p.m." to "5:00 pm [trash]",
+            "call at 7 tonight" to "+0 7:00 pm [call]",
+            "call at 7 in the morning" to "7:00 am [call]",
+            "train 17:45" to "5:45 pm [train]",
+            "train at half 5" to "5:30 [train]",
+            "train at quarter to 6" to "5:45 [train]",
+            "train at ten past 1" to "1:10 [train]",
+            "train at quarter to 1" to "12:45 [train]",
+            "lunch at noon" to "12:00 pm [lunch]",
+            "lunch at 12" to "12:00 [lunch]",
+            "bus 745am" to "7:45 am [bus]",
+        )) assertEquals(text, expected, show(text))
+    }
+
+    @Test
+    fun `leaves other numbers and words alone`() {
+        for (text in listOf(
+            "buy 12 eggs", "run 5 miles", "bring 3 quid", "movie night", "bin night", "practise 20 mins every day", "swim every friday",
+            "library books were due last friday", "marathon may be fun", "sat down", "chapter 4 to 6", "call 07700 900123", "costs £4.50", "25% off",
+            "look at 5 houses each", "2nd floor window",
+        )) {
+            val result = found(text)
+            assertTrue("$text -> $result", result.isEmpty)
+            assertEquals(text, result.rest)
+        }
+    }
+
+    @Test
+    fun `ignores the time that is wrong`() {
+        assertEquals("4:00 [piano, not 5]", show("piano at 4, not 5"))
+        assertEquals("+2 [not thursday]", show("its friday, not thursday"))
+        assertEquals("+5 [instead of friday]", show("monday instead of friday"))
+    }
+
+    @Test
+    fun `reads short words the AI picked out`() {
+        assertEquals("7:00 []", show("7", loose = true))
+        assertEquals("+3 []", show("sat", loose = true))
+        assertEquals("+3 1:00 []", show("saturday 1", loose = true))
+    }
+
+    @Test
+    fun `hours ahead use the clock and can cross midnight`() {
+        val late = found("ring back in 2 hours", at = LocalDateTime.of(2027, 1, 13, 23, 30))
+        assertEquals(LocalDate.of(2027, 1, 14), late.date)
+        assertEquals(ClockTime(1, 30, true), late.time)
+    }
+
+    @Test
+    fun `later and earlier move a saved time`() {
+        val item = Item(Category.REMINDER, "Swim", date = today, time = ClockTime(23, 30, true))
+        assertEquals(60L, found("an hour later").shiftMinutes)
+        assertEquals(today.plusDays(1), item.shifted(60)!!.date)
+        assertEquals(ClockTime(23, 0, true), item.shifted(found("half an hour earlier").shiftMinutes!!)!!.time)
+        assertEquals(today.plusDays(7), item.shifted(found("pushed back a week").shiftMinutes!!)!!.date)
+        assertNull(Item(Category.TODO, "Swim").shifted(60))
+    }
+
+    @Test
+    fun `a new time keeps the am or pm that was already known`() {
+        assertEquals(ClockTime(19, 0, true), ClockTime(7, 0, false).following(ClockTime(18, 30, true)))
+        assertEquals(ClockTime(7, 0, false), ClockTime(7, 0, false).following(ClockTime(6, 30, false)))
+        assertEquals(ClockTime(7, 0, false), ClockTime(7, 0, false).following(null))
+    }
+
+    @Test
+    fun `month first dates for phones set up that way`() {
+        assertEquals(LocalDate.of(2027, 2, 1), WhenParser(now, dayFirst = false).find("trip 2/1").date)
+        assertEquals(LocalDate.of(2027, 1, 20), WhenParser(now, dayFirst = false).find("trip 20/1").date)
+        assertNull(found("trip 31/2").date)
+    }
+
+    @Test
+    fun `shown as today and tomorrow, and changes as days pass`() {
+        val item = Item(Category.REMINDER, "Dentist", date = today.plusDays(1), time = ClockTime(6, 30, false))
+        assertEquals("Tomorrow 6:30", WhenText.full(item, today))
+        assertEquals("Today 6:30", WhenText.full(item, today.plusDays(1)))
+        assertEquals("Yesterday 6:30", WhenText.full(item, today.plusDays(2)))
+        assertEquals("Thu 14 Jan 6:30", WhenText.full(item, today.plusDays(5)))
+        assertEquals("By Thu 14 Jan 6:30", WhenText.full(item.copy(lead = "by"), today.minusDays(1)))
+        assertEquals("Tonight", WhenText.full(Item(Category.REMINDER, "Bins", date = today, part = "night"), today))
+        assertNull(WhenText.full(Item(Category.TODO, "Bins"), today))
+    }
+
+    @Test
+    fun `soonest first`() {
+        fun at(days: Long?, time: ClockTime?) = Item(Category.REMINDER, "$days $time", date = days?.let(today::plusDays), time = time)
+        val order = listOf(
+            at(0, ClockTime(9, 0, false)), at(0, ClockTime(4, 0, false)), at(0, ClockTime(18, 0, true)), at(0, null),
+            at(1, ClockTime(8, 0, true)), at(3, null), at(null, ClockTime(5, 0, true)), at(null, null),
+        )
+        assertEquals(order, order.reversed().sortedWith(WhenText.SOONEST_FIRST))
+    }
+}

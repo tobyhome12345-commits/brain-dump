@@ -93,29 +93,42 @@ private class Applier(
             is Action.Add -> add(action, found, meant)
             is Action.Update -> when (meant) {
                 is Matcher.Meant.Clear -> {
-                    if (meant.item.id != action.item.id) bad("\"${action.says}\" is not about \"${action.item.text}\"")
-                    update(action.item, action.text, found, action.says)
+                    val item = agreed(action.says, action.item, meant)
+                    update(item, if (item == action.item) action.text else "", newest(found, action.says, item), action.says)
                 }
                 Matcher.Meant.Unclear -> addWords(action.says, found)
                 Matcher.Meant.NothingSaved -> addWords(action.says, found)
             }
             is Action.Remove -> when (meant) {
                 is Matcher.Meant.Clear -> {
-                    if (meant.item.id != action.item.id) bad("\"${action.says}\" is not about \"${action.item.text}\"")
+                    val item = agreed(action.says, action.item, meant)
                     if (!Matcher.saysCancelled(action.says) || parser.dates(action.says).size > 1) {
                         // "Not today, doing it tomorrow" is a move, never a cancellation.
-                        val newDate = (parser.dates(action.says) - setOfNotNull(action.item.date)).singleOrNull()
-                        val moved = found.copy(date = newDate)
+                        val moved = newest(found, action.says, item)
                         if (moved.isEmpty) bad("\"${action.says}\" does not say it is cancelled, so it must be an UPDATE")
-                        return update(action.item, "", moved, action.says)
+                        return update(item, "", moved, action.says)
                     }
-                    changeOnce(action.item)
-                    items = items.filterNot { it.id == action.item.id }
-                    changes += Change(ChangeKind.REMOVED, action.item, null)
+                    changeOnce(item)
+                    items = items.filterNot { it.id == item.id }
+                    changes += Change(ChangeKind.REMOVED, item, null)
                 }
                 else -> addWords(action.says, found)
             }
         }
+    }
+
+    /** The AI and the code must both think it's the same saved item, or nothing is touched. */
+    private fun agreed(says: String, picked: Item, meant: Matcher.Meant.Clear): Item {
+        // "make it 7" names nothing, so there is nothing to disagree about: "it" is whatever was dumped last.
+        if (meant.item.id != picked.id && Matcher.naming(says).isNotEmpty()) bad("\"$says\" is not about \"${picked.text}\"")
+        return meant.item
+    }
+
+    /** "Can't do Monday, doing Friday" mentions two days. The new one is the one that isn't saved already. */
+    private fun newest(found: FoundWhen, says: String, item: Item): FoundWhen {
+        val dates = parser.dates(says)
+        if (dates.size < 2 || (found.date != null && found.date != item.date)) return found
+        return found.copy(date = (dates - setOfNotNull(item.date)).singleOrNull() ?: found.date)
     }
 
     /** The AI picks out the words. Code reads them, and looks at the whole phrase for anything the AI missed. */

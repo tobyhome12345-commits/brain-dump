@@ -10,10 +10,15 @@ import kotlinx.serialization.json.intOrNull
 /** One thing the AI wants to do. [says] is the part of the note it comes from. */
 sealed interface Action {
     val says: String
+    val savedItem: Item? get() = null
 
     data class Add(override val says: String, val text: String, val category: Category, val whenWords: String) : Action
-    data class Update(override val says: String, val item: Item, val text: String, val whenWords: String) : Action
-    data class Remove(override val says: String, val item: Item) : Action
+    data class Update(override val says: String, val item: Item, val text: String, val whenWords: String) : Action {
+        override val savedItem get() = item
+    }
+    data class Remove(override val says: String, val item: Item) : Action {
+        override val savedItem get() = item
+    }
 }
 
 /**
@@ -74,7 +79,27 @@ object ReplyReader {
             action.takeIf { quoted }
         }.distinct()
         if (actions.isEmpty()) bad("\"says\" must be copied from the note")
-        return actions
+        return joined(actions)
+    }
+
+    /** "Can't do Monday" and "it's Friday now" are one thought. If the AI split it in two, put it back together. */
+    private fun joined(actions: List<Action>): List<Action> = buildList {
+        for (next in actions) {
+            val last = lastOrNull()
+            val sameItem = last != null && last.savedItem != null && last.savedItem?.id == next.savedItem?.id
+            if (!sameItem || (last is Action.Remove && next is Action.Remove)) {
+                add(next)
+                continue
+            }
+            removeAt(lastIndex)
+            val says = when {
+                next.says in last.says -> last.says
+                last.says in next.says -> next.says
+                else -> "${last.says}, ${next.says}"
+            }
+            val updates = listOf(last, next).filterIsInstance<Action.Update>()
+            add(Action.Update(says, next.savedItem!!, updates.last().text, updates.joinToString(" ") { it.whenWords }.trim()))
+        }
     }
 
     /** Small models sometimes wrap JSON in a ``` fence or an empty think block. Nothing else is forgiven. */

@@ -7,9 +7,13 @@ cd "$(dirname "$0")/.."
 model=$(realpath "$1"); suite=$2; results=${3:-ai-results.txt}; only=${4:-}; workers=${WORKERS:-2}
 java=${JAVA25:-/usr/lib/jvm/java-25-openjdk-amd64/bin/java}
 ./gradlew -q :core:testClasses :core:printTestClasspath | grep '^CP=' | cut -c4- > core/build/test-classpath.txt
+# Work from a copy, so building something else meanwhile can't disturb a run.
+copy=$(mktemp -d); trap 'rm -rf "$copy"' EXIT
+cp -r core/build/classes "$copy/classes"
+classpath=$(sed "s#$PWD/core/build/classes#$copy/classes#g" core/build/test-classpath.txt)
 rm -f "$results" "$results".*
 for ((w = 0; w < workers; w++)); do
-  AI_THREADS=${AI_THREADS:-$(($(nproc) / workers))} "$java" -cp "$(cat core/build/test-classpath.txt)" \
+  AI_THREADS=${AI_THREADS:-$(($(nproc) / workers))} "$java" -cp "$classpath" \
     app.braindump.core.RealModelRunKt "$model" "$suite" $w "$workers" "$results.$w" ${only:+"$only"} > "$results.log.$w" 2>&1 &
 done
 wait
