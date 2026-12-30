@@ -87,6 +87,26 @@ class SorterTest {
     }
 
     @Test
+    fun `only real cancelling counts as cancelling`() {
+        for (yes in listOf(
+            "dentist cancelled", "partys off", "the party is off", "forget the dentist", "no dentist", "party not happening", "dont need milk",
+            "scrap the lego idea", "never mind about the vet", "not going to the party anymore", "theyve called off the match",
+        )) assertTrue(yes, Matcher.saysCancelled(yes))
+        for (no in listOf(
+            "dont forget the dentist", "don't forget milk", "never forget the dentist", "get off the bus at 5", "turn the lights off", "take the day off friday",
+            "no milk left", "no wait saturday", "dont cancel the dentist", "drop the form off", "dentist done", "no dentist today, moved to tomorrow",
+        )) assertFalse(no, Matcher.saysCancelled(no))
+        val answer = reply(remove(1, "dont forget the milk"))
+        assertThrows(BadReplyException::class.java) { sort("dont forget the milk", listOf(milk), answer, answer) }
+    }
+
+    @Test
+    fun `an hour later moves the last thing`() {
+        val party = Item(Category.REMINDER, "Party", id = "p", date = today, time = ClockTime(18, 0, true), changedAt = 5)
+        assertEquals("R|Party|Today 7:00 pm", show(sort("make it an hour later", listOf(party), reply(update(1, "make it an hour later", "Party", "an hour later"))).items).single())
+    }
+
+    @Test
     fun `not today, moved to tomorrow is a move even if the AI says remove`() {
         val dentist = mia.copy(text = "Dentist", date = today)
         val note = "no dentist today, moved to tomorrow"

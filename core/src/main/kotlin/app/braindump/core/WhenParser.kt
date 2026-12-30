@@ -71,18 +71,26 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             }
         }
         date = date
+            ?: (first(DAY_MONTH) { monthDay(it.groupValues[2], it.groupValues[3], it.groupValues[4]) }
+                ?: first(MONTH_DAY) { monthDay(it.groupValues[3], it.groupValues[2], it.groupValues[4]) }
+                ?: first(SLASHES) { slashes(it.groupValues[2].toInt(), it.groupValues[3].toInt(), it.groupValues[4]) }
+                ?: first(WEEKDAY_NTH) { nth(it.groupValues[2].toInt()) }
+                )?.also { exact -> first(WEEKDAY) { exact } } // "Friday 22nd January": the Friday adds nothing.
             ?: first(DAY_AFTER_TOMORROW) { today.plusDays(2) }
             ?: first(TOMORROW) { today.plusDays(1) }
             ?: first(TONIGHT) { part = "night"; today }
             ?: first(TODAY) { today }
             ?: first(THIS_PART) { part = it.groupValues[2].lowercase(); today }
             ?: first(if (onlyWhenWords) WEEKDAY_LOOSE else WEEKDAY) { weekday(it.groupValues[2], it.groupValues[3]) }
-            ?: first(DAY_MONTH) { monthDay(it.groupValues[2], it.groupValues[3], it.groupValues[4]) }
-            ?: first(MONTH_DAY) { monthDay(it.groupValues[3], it.groupValues[2], it.groupValues[4]) }
-            ?: first(SLASHES) { slashes(it.groupValues[2].toInt(), it.groupValues[3].toInt(), it.groupValues[4]) }
             ?: first(THE_NTH) { nth(it.groupValues[2].toInt()) }
 
         time = time
+            ?: RANGE.find(left)?.let { match ->
+                // "7-9pm" starts at 7 pm. The words stay in the text, so the end isn't lost.
+                val (start, minutes, end, half) = match.destructured
+                val value = clock(start, minutes, if (start.toInt() % 12 <= end.toInt() % 12) half else "")
+                value?.also { for (i in match.range) left[i] = ' ' }
+            }
             ?: first(NOON) { ClockTime(12, 0, true) }
             ?: first(MIDNIGHT) { ClockTime(0, 0, true) }
             ?: first(PAST_TO) { pastTo(it.groupValues[2], it.groupValues[3], it.groupValues[4], it.groupValues[5]) }
@@ -96,7 +104,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             ?: first(O_CLOCK) { clock(it.groupValues[2], "", "") }
             ?: first(if (onlyWhenWords) AT_HOUR_LOOSE else AT_HOUR) { match ->
                 val digits = match.groupValues[2]
-                if (digits.length <= 2) clock(digits, "", "") else clock(digits.dropLast(2), digits.takeLast(2), "")
+                if (digits.length <= 2 || !digits[0].isDigit()) clock(digits, "", "") else clock(digits.dropLast(2), digits.takeLast(2), "")
             }
 
         if (part == null && (date != null || time != null)) {
@@ -228,7 +236,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private const val TOMORROW_WORD = "tomm?orr?ow|tomm?orr?o|tmrw|tmr|tmro|tomoz|2moro|2morrow"
         private const val UNIT = "min(?:ute)?s?|hours?|hrs?|days?|weeks?"
         /** "at 5 miles", "at 12 High Street": numbers that aren't times. */
-        private const val NOT_A_COUNT = "(?![\\d:./%]|st\\b|nd\\b|rd\\b|th\\b|\\s*(?:%|x\\b|mins?\\b|minutes?\\b|hours?\\b|hrs?\\b|days?\\b|weeks?\\b|people\\b|quid\\b|pounds?\\b|miles?\\b|km\\b|years?\\b)|\\s+\\w+\\s+(?:street|st|road|rd|lane|avenue|close)\\b)"
+        private const val NOT_A_COUNT = "(?![\\d:./%]|st\\b|nd\\b|rd\\b|th\\b|\\s*(?:%|x\\b|mins?\\b|minutes?\\b|hours?\\b|hrs?\\b|days?\\b|weeks?\\b|people\\b|quid\\b|pounds?\\b|miles?\\b|km\\b|years?\\b)|\\s+or\\s+\\d|\\s+\\w+\\s+(?:street|st|road|rd|lane|avenue|close)\\b)"
 
         private val LEADS = mapOf(
             "by" to "by", "before" to "before", "until" to "until", "till" to "until", "til" to "until",
@@ -243,12 +251,15 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val TONIGHT = Regex("$LEAD(?:later\\s+)?(?:tonight|tonite|2nite)(?:['’]?s)?\\b", ignore)
         private val TODAY = Regex("$LEAD(?:later\\s+)?(?:today|2day)(?:['’]?s)?\\b", ignore)
         private val THIS_PART = Regex("()\\bthis\\s+(morning|afternoon|evening)\\b", ignore)
-        private val WEEKDAY = Regex("$LEAD((?:next|this|coming)\\s+)?($LONG_DAY|(?<=\\b(?:on|by|this|next|before|until|til|for|to)\\s)(?:mon|wed|sat|sun))(?:['’]?s)?\\b", ignore)
+        private val WEEKDAY = Regex("$LEAD((?:next|this|coming)\\s+)?($LONG_DAY|(?<=\\b(?:on|by|this|next|before|until|til|for|to)\\s)(?:mon|wed|sat|sun)|(?<!\\b(?:the|in)\\s)(?:mon|wed|sat|sun)(?=\\s*(?:$|[,.]|at\\b|\\d|morning\\b|afternoon\\b|evening\\b|night\\b)))(?:['’]?s)?\\b", ignore)
         private val WEEKDAY_LOOSE = Regex("$LEAD((?:next|this|coming)\\s+)?($DAY)(?:['’]?s)?\\b", ignore)
         private val DAY_MONTH = Regex("$LEAD(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?($MONTH)\\b(?:\\s+(20\\d\\d))?", ignore)
         private val MONTH_DAY = Regex("$LEAD\\b($MONTH)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b(?![:.]\\d)(?:,?\\s+(20\\d\\d))?", ignore)
         private val SLASHES = Regex("$LEAD(\\d{1,2})/(\\d{1,2})(?:/(\\d{2}|\\d{4}))?(?![/\\d])", ignore)
         private val THE_NTH = Regex("$LEAD(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s+(?:birthday|time|place|grade|year|floor|street|edition|period))", ignore)
+
+        private val WEEKDAY_NTH = Regex("$LEAD(?:$DAY)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b", ignore)
+        private val RANGE = Regex("(?<![\\d:.£$/])\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*[-–]\\s*(\\d{1,2})(?:[:.]\\d{2})?$AMPM", ignore)
 
         private val NOON = Regex("$LEAD(?:12\\s+)?(?:noon|midday)\\b", ignore)
         private val MIDNIGHT = Regex("$LEAD(?:12\\s+)?midnight\\b", ignore)
@@ -257,8 +268,8 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val COLON = Regex("$LEAD(?<![\\d:£$.])(\\d{1,2})[:.](\\d{2})(?![\\d%])$AMPM?", ignore)
         private val AM_PM = Regex("$LEAD(?<![\\d:.£$])(\\d{1,4})$AMPM", ignore)
         private val O_CLOCK = Regex("$LEAD($HOUR)\\s*(?:o['’]?\\s?clock|ish)\\b", ignore)
-        private val AT_HOUR = Regex("(?<!\\blook\\s)(?<!\\blooking\\s)\\b(at|@|by|before|until|till|til|after|from|around)\\s+($HOUR)\\b$NOT_A_COUNT", ignore)
-        private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT", ignore)
+        private val AT_HOUR = Regex("(?<!\\blook\\s)(?<!\\blooking\\s)\\b(at|@|by|before|until|till|til|after|from|around)\\s+($HOUR|(?:[01]\\d|2[0-3])[0-5]\\d)\\b$NOT_A_COUNT", ignore)
+        private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])(?<!\\bor\\s)\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT", ignore)
         private val PART = Regex("\\b((?:in\\s+the|at|this)\\s+)?(morning|afternoon|evening|night)\\b", ignore)
 
         /** "every Friday" is a habit and "last Friday" is over. Neither is a date to be reminded of. */

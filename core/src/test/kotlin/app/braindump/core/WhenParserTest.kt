@@ -34,6 +34,10 @@ class WhenParserTest {
             "trip feb 1" to "+19 [trip]",
             "trip 1/2" to "+19 [trip]",
             "trip january 5th" to "+357 [trip]",
+            "trip friday 22nd" to "+9 [trip]",
+            "trip friday 22nd january" to "+9 [trip]",
+            "swim wed 3pm" to "+7 3:00 pm [swim]",
+            "swim sat" to "+3 [swim]",
             "hand in form by friday" to "+2 by [hand in form]",
         )) assertEquals(text, expected, show(text))
     }
@@ -53,6 +57,10 @@ class WhenParserTest {
             "train at quarter to 1" to "12:45 [train]",
             "lunch at noon" to "12:00 pm [lunch]",
             "lunch at 12" to "12:00 [lunch]",
+            "train at five" to "5:00 [train]",
+            "train at 1830" to "6:30 pm [train]",
+            "party 7-9pm" to "7:00 pm [party 7-9pm]",
+            "party 11-2pm" to "11:00 [party 11-2pm]",
             "bus 745am" to "7:45 am [bus]",
         )) assertEquals(text, expected, show(text))
     }
@@ -62,7 +70,7 @@ class WhenParserTest {
         for (text in listOf(
             "buy 12 eggs", "run 5 miles", "bring 3 quid", "movie night", "bin night", "practise 20 mins every day", "swim every friday",
             "library books were due last friday", "marathon may be fun", "sat down", "chapter 4 to 6", "call 07700 900123", "costs £4.50", "25% off",
-            "look at 5 houses each", "2nd floor window",
+            "look at 5 houses each", "meet at 4 or 5", "lie in the sun", "sun cream", "2nd floor window",
         )) {
             val result = found(text)
             assertTrue("$text -> $result", result.isEmpty)

@@ -21,7 +21,7 @@ object Matcher {
             "rescheduled rearranged rearrange postponed postpone delayed delay pushed push pushing back forward cancelled canceled cancel " +
             "cancelling off called no not nope nah never nvm mind cant cannot wont isnt aint wait sorry make making same " +
             "earlier later sooner anymore longer happening bother scrap skip drop dropped delete remove ditch doing keep correction " +
-            "meant mean update updated new date time day"
+            "meant mean update updated new date time day hour hours minutes mins days weeks half"
         ).split(" ").toSet()
 
     /** Too common to tell two things apart: "vet" and "vet appointment" are the same thing. */
@@ -42,14 +42,22 @@ object Matcher {
         RegexOption.IGNORE_CASE,
     )
     private val cancelWords = Regex(
-        "\\bcancel\\w*|\\bcall(?:ed|ing)?\\s+(?:it\\s+)?off\\b|\\b(?:is|its|it's|are|all)?\\s*off\\b|\\bscrap\\w*|\\bnever\\s?mind\\b|\\bnvm\\b|\\bditch\\w*" +
-            "|\\bdelete\\w*|\\bremove\\w*|\\bforget\\s+(?!to\\b)|\\bno\\s+longer\\b|\\banymore\\b|\\bany\\s+more\\b|\\bdrop\\s+the\\b" +
+        "\\bcancel\\w*|\\bcall(?:ed|ing)?\\s+(?:it\\s+)?off\\b|\\bscrap\\w*|\\bnever\\s?mind\\b|\\bnvm\\b|\\bditch\\w*" +
+            "|\\bdelete\\w*|\\bremove\\w*|(?<!\\bdont\\s)(?<!\\bdon['’]t\\s)(?<!\\bnot\\s)(?<!\\bnever\\s)\\bforget\\s+(?!to\\b)|\\bno\\s+longer\\b|\\banymore\\b|\\bany\\s+more\\b|\\bdrop\\s+the\\b(?!.*\\boff\\b)" +
             "|\\b(?:isn['’]?t|aint|ain't|not|aren['’]?t|wont|won['’]?t\\s+be)\\s+(?:happening|going\\s+ahead|on\\b(?!\\s+\\w))" +
-            "|\\b(?:don['’]?t|do\\s+not|doesn['’]?t|no)\\s+(?:need|have\\s+to|bother|want)\\b|\\bnot\\s+(?:doing|going\\s+to|bothering|needed)\\b|^\\s*no\\s+(?!wait|its|it|not|we|im|i|the|make|actually|sorry)\\w",
+            "|\\b(?:don['’]?t|do\\s+not|doesn['’]?t|no)\\s+(?:need|have\\s+to|bother|want)\\b|\\bnot\\s+(?:doing|going\\s+to|bothering|needed)\\b|^\\s*no\\s+(?!.*\\b(?:left|more)\\b)(?!wait|its|it|not|we|im|i|the|make|actually|sorry)\\w",
         RegexOption.IGNORE_CASE,
     )
 
-    fun saysCancelled(words: String) = cancelWords.containsMatchIn(words) && !movesOnly.containsMatchIn(words)
+    /** "party is off", but not "get off the bus" or "turn the lights off". */
+    private val isOff = Regex("\\w+['’]?s\\s+(?:now\\s+)?off\\b|\\b(?:are|been|all)\\s+off\\b", RegexOption.IGNORE_CASE)
+    private val otherOff = Regex("\\b(?:turn|switch|drop|take|get|set|pay|send|cut|wash|wipe|show|finish|day|hand|clean)\\w*\\b", RegexOption.IGNORE_CASE)
+    private val keepIt = Regex("\\b(?:dont|don['’]t|do\\s+not|not|never)\\s+(?:cancel|delete|remove|scrap|ditch|drop)", RegexOption.IGNORE_CASE)
+
+    fun saysCancelled(words: String): Boolean {
+        if (movesOnly.containsMatchIn(words) || keepIt.containsMatchIn(words)) return false
+        return cancelWords.containsMatchIn(words) || (isOff.containsMatchIn(words) && !otherOff.containsMatchIn(words))
+    }
     fun saysChanged(words: String) = moveWords.containsMatchIn(words)
 
     /** The words that name a thing, without grammar, dates, or words that only say something changed. */
