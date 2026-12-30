@@ -31,7 +31,7 @@ object Prompt {
             """{"says":"sweep the shed","do":"ADD","text":"Sweep the shed","list":"todo","when":""}""",
             """{"says":"what if i built a robot that waters cactuses","do":"ADD","text":"Build a robot that waters cactuses","list":"idea","when":""}""",
         ),
-        question("1. Karate (reminder, Tomorrow 5:00 pm)\n2. Buy stamps (todo)", "karate isnt on tomorrow, its thursday instead. ask tariq for his notes") to reply(
+        question("1. Karate (reminder, Tomorrow 5:00 pm)\n2. Buy stamps (todo)", "karate isnt on tomorrow, its thursday instead and ask tariq for his notes") to reply(
             """{"says":"karate isnt on tomorrow, its thursday instead","do":"UPDATE","id":1,"text":"Karate","when":"thursday"}""",
             """{"says":"ask tariq for his notes","do":"ADD","text":"Ask Tariq for his notes","list":"todo","when":""}""",
         ),

@@ -93,6 +93,39 @@ object Matcher {
     private val articles = setOf("a", "an", "the", "my", "some", "i", "need", "to", "gotta", "got", "is")
     private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.map(::stem).toSet()
 
+    private val leadIn = Regex(
+        "^(?:(?:um+|oh|ok|so|and|also|plus)\\s+)*(?:i\\s+)?(?:(?:really\\s+)?(?:need|have|got|want)\\s+to|gotta|remember\\s+to|(?:dont|don['’]t)\\s+forget\\s+to)\\s+(?=\\w)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ideaWords = Regex("^(?:what\\s+if|maybe|idea|imagine|i\\s+wonder|would\\s+be\\s+cool)\\b", RegexOption.IGNORE_CASE)
+    private val amount = Regex("(?<![\\d:.£$])\\b(\\d{1,4})\\s+(\\p{L}+)")
+
+    /** "i need to find my sticks" -> "find my sticks" */
+    fun withoutLeadIn(words: String) = words.replace(leadIn, "")
+    fun soundsLikeIdea(words: String) = ideaWords.containsMatchIn(words)
+
+    /** Copies "12 eggs" from [says] into "Buy eggs" or "Buy 6 eggs". Only for words the item already has. */
+    fun withAmounts(text: String, says: String): String = amount.findAll(says).fold(text) { left, match ->
+        val (number, thing) = match.destructured
+        val word = Regex("(?:\\b\\d{1,4}\\s+)?\\b(\\p{L}+)").findAll(left).firstOrNull { sameWord(it.groupValues[1].lowercase(), thing.lowercase()) }
+        if (word == null) left else left.replaceRange(word.range, "$number ${word.groupValues[1]}")
+    }
+
+    private val joiners = Regex("\\s*(?:[,.;](?!\\d)|\\b(?:and|also|plus)\\b)[\\s,]*(?:(?:also|and|then|plus)\\b\\s*)*", RegexOption.IGNORE_CASE)
+
+    /**
+     * Parts of a phrase about [item] that are really about something else, so they can't disappear inside its update:
+     * "haircut is Friday now and buy gel" gives "buy gel".
+     */
+    fun separateThings(says: String, item: Item): List<String> {
+        val own = naming(item.text)
+        fun isAbout(part: String) = naming(part).any { word -> own.any { sameWord(it, word) } }
+        val parts = says.split(joiners).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2 || parts.none(::isAbout)) return emptyList()
+        // "no dentist today, moved to tomorrow": the second part names nothing, so it belongs to the first.
+        return parts.filter { naming(it).isNotEmpty() && !isAbout(it) }
+    }
+
     /** True when each side names something the other doesn't. */
     private fun different(a: List<String>, b: List<String>): Boolean {
         fun missing(from: List<String>, other: List<String>) =

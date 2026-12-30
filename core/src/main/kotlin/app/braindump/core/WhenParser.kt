@@ -238,6 +238,9 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         /** "at 5 miles", "at 12 High Street": numbers that aren't times. */
         private const val NOT_A_COUNT = "(?![\\d:./%]|st\\b|nd\\b|rd\\b|th\\b|\\s*(?:%|x\\b|mins?\\b|minutes?\\b|hours?\\b|hrs?\\b|days?\\b|weeks?\\b|people\\b|quid\\b|pounds?\\b|miles?\\b|km\\b|years?\\b)|\\s+or\\s+\\d|\\s+\\w+\\s+(?:street|st|road|rd|lane|avenue|close)\\b)"
 
+        /** "12 eggs" isn't 12 o'clock, but "12 on friday" is. */
+        private const val AFTER_HOUR = "(?:now|not|instead|on|at|in|this|today|tonight|tomorrow|tmrw|please|pls|or|and|but|then|next|sharp|$DAY)\\b"
+
         private val LEADS = mapOf(
             "by" to "by", "before" to "before", "until" to "until", "till" to "until", "til" to "until",
             "after" to "after", "around" to "around", "about" to "around",
@@ -269,7 +272,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val AM_PM = Regex("$LEAD(?<![\\d:.£$])(\\d{1,4})$AMPM", ignore)
         private val O_CLOCK = Regex("$LEAD($HOUR)\\s*(?:o['’]?\\s?clock|ish)\\b", ignore)
         private val AT_HOUR = Regex("(?<!\\blook\\s)(?<!\\blooking\\s)\\b(at|@|by|before|until|till|til|after|from|around)\\s+($HOUR|(?:[01]\\d|2[0-3])[0-5]\\d)\\b$NOT_A_COUNT", ignore)
-        private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])(?<!\\bor\\s)\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT", ignore)
+        private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])(?<!\\bor\\s)\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT(?!\\s+(?!$AFTER_HOUR)\\p{L})", ignore)
         private val PART = Regex("\\b((?:in\\s+the|at|this)\\s+)?(morning|afternoon|evening|night)\\b", ignore)
 
         /** "every Friday" is a habit and "last Friday" is over. Neither is a date to be reminded of. */

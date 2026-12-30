@@ -39,7 +39,12 @@ class Sorter(
         val candidates = Matcher.candidates(note, saved)
         val today = now.toLocalDate()
         fun use(reply: String): PartDone {
-            val actions = ReplyReader.read(reply, note, candidates)
+            val actions = ReplyReader.read(reply, note, candidates).flatMap { action ->
+                val extras = Matcher.separateThings(action.says, action.savedItem ?: return@flatMap listOf(action))
+                if (extras.isEmpty()) return@flatMap listOf(action)
+                // Two things glued together. The person's own words for the second one become a new item.
+                listOf(action.without(extras)) + extras.map { Action.Add(it, "", if (Matcher.soundsLikeIdea(it)) Category.IDEA else Category.TODO, "") }
+            }
             val applier = Applier(saved, dumpNumber, now, dayFirst, reply)
             actions.forEach(applier::apply)
             return PartDone(applier.items, applier.changes, actions.flatMap { listOf(it.says, (it as? Action.Add)?.text.orEmpty()) })
@@ -152,7 +157,7 @@ private class Applier(
     private fun add(action: Action.Add, found: FoundWhen, meant: Matcher.Meant) {
         // If the AI's name for it loses a detail or adds one, the person's own words are better.
         val lost = Matcher.naming(parser.find(action.says).rest).any { word -> Matcher.naming(action.text).none { Matcher.sameWord(it, word) } }
-        val text = clean(if (action.text.isBlank() || lost) action.says else action.text)
+        val text = clean(if (action.text.isBlank() || lost) Matcher.withoutLeadIn(action.says) else action.text)
         if (Matcher.naming(text).isEmpty()) bad("\"${action.text}\" does not make sense by itself")
         val clear = (meant as? Matcher.Meant.Clear)?.item
         if (clear != null && Matcher.saysChanged(action.says) && !found.isEmpty) {
@@ -178,7 +183,7 @@ private class Applier(
     private fun addWords(words: String, found: FoundWhen) {
         // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
         val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
-        val text = if (whole) words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase) else clean(words)
+        val text = if (whole) words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase) else clean(Matcher.withoutLeadIn(words))
         insert(text, Category.TODO, found)
     }
 
@@ -202,7 +207,9 @@ private class Applier(
         if (found.part != null && item.time == null) after = after.copy(part = found.part)
         if (!found.isEmpty) after = after.copy(lead = found.lead)
 
-        val text = clean(newText)
+        val aiText = clean(newText)
+        // "make that 12 eggs": the amount is a detail the AI often forgets to copy.
+        val text = if (found.isEmpty && Matcher.sameThing(item.text, aiText)) Matcher.withAmounts(item.text, says) else aiText
         val oldWords = Matcher.naming(item.text)
         val newWords = Matcher.naming(text)
         val keepsOld = oldWords.all { old -> newWords.any { Matcher.sameWord(old, it) } }
@@ -210,7 +217,7 @@ private class Applier(
         val rename = newWords.isNotEmpty() && !Matcher.sameThing(item.text, text) && (found.isEmpty || keepsOld)
         if (rename) after = after.copy(text = text)
         if (after == item) {
-            if (Matcher.saysChanged(says) && found.isEmpty) bad("the UPDATE of \"${item.text}\" did not change anything")
+            if (Matcher.saysChanged(says) && found.isEmpty) bad("the UPDATE of \"${item.text}\" did not change anything. Put the new detail from \"$says\" in \"text\"")
             changes += Change(ChangeKind.ALREADY_SAVED, item, item)
             return
         }

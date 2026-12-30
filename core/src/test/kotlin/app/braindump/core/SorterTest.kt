@@ -101,6 +101,26 @@ class SorterTest {
     }
 
     @Test
+    fun `a second task can't disappear inside an update`() {
+        val lesson = Item(Category.REMINDER, "Drum lesson", id = "d", date = today, time = ClockTime(16, 0, true), changedAt = 5)
+        val note = "drum lesson is friday now and need to find my sticks"
+        val glued = reply(update(1, note, "Drum lesson", "friday now and need to find my sticks"))
+        val split = reply(update(1, "drum lesson is friday now", "Drum lesson", "friday"), add("need to find my sticks", "Find my sticks"))
+        assertEquals(listOf("R|Drum lesson|Fri 15 Jan 4:00 pm", "T|Find my sticks"), show(sort(note, listOf(lesson), split).items))
+        assertEquals(listOf("R|Drum lesson|Fri 15 Jan 4:00 pm", "T|Find my sticks"), show(sort(note, listOf(lesson), glued).items))
+        assertEquals(emptyList<String>(), Matcher.separateThings("cant do drum lesson today, and its moved to friday", lesson))
+    }
+
+    @Test
+    fun `a new amount is copied even if the AI forgets it`() {
+        assertEquals("Buy 3 pens", Matcher.withAmounts("Buy pens", "make that 3 pens"))
+        assertEquals("Buy 3 pens and 2 rulers", Matcher.withAmounts("Buy 5 pens and 2 rulers", "3 pens not 5"))
+        assertEquals("Buy pens", Matcher.withAmounts("Buy pens", "in 3 days"))
+        val pens = Item(Category.TODO, "Buy pens", id = "p", changedAt = 1)
+        assertEquals(listOf("T|Buy 3 pens"), show(sort("make that 3 pens", listOf(pens), reply(update(1, "make that 3 pens", "Buy pens", "3 pens"))).items))
+    }
+
+    @Test
     fun `an hour later moves the last thing`() {
         val party = Item(Category.REMINDER, "Party", id = "p", date = today, time = ClockTime(18, 0, true), changedAt = 5)
         assertEquals("R|Party|Today 7:00 pm", show(sort("make it an hour later", listOf(party), reply(update(1, "make it an hour later", "Party", "an hour later"))).items).single())

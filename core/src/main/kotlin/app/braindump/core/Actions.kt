@@ -12,6 +12,17 @@ sealed interface Action {
     val says: String
     val savedItem: Item? get() = null
 
+    /** This action, no longer quoting [extras], which turned out to be about something else. */
+    fun without(extras: List<String>): Action {
+        fun cut(text: String) = extras.fold(text) { left, extra -> left.replace(extra, "") }.trim(' ', ',', '.', ';')
+            .removeSuffix(" and").removeSuffix(" also").trim(' ', ',')
+        return when (this) {
+            is Add -> this
+            is Update -> copy(says = cut(says), whenWords = cut(whenWords))
+            is Remove -> copy(says = cut(says))
+        }
+    }
+
     data class Add(override val says: String, val text: String, val category: Category, val whenWords: String) : Action
     data class Update(override val says: String, val item: Item, val text: String, val whenWords: String) : Action {
         override val savedItem get() = item

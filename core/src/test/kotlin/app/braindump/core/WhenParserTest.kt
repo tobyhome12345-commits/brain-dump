@@ -89,6 +89,9 @@ class WhenParserTest {
     fun `reads short words the AI picked out`() {
         assertEquals("7:00 []", show("7", loose = true))
         assertEquals("+3 []", show("sat", loose = true))
+        assertEquals("[12 eggs]", show("12 eggs", loose = true))
+        assertEquals("+2 12:00 []", show("12 on friday", loose = true))
+        assertEquals("4:00 [now not 5]", show("4 now not 5", loose = true))
         assertEquals("+3 1:00 []", show("saturday 1", loose = true))
     }
 
