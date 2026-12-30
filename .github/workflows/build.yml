@@ -99,10 +99,12 @@ jobs:
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
           "$apksigner" verify --print-certs brain-dump.apk | tee certs.txt
           grep -qi "SHA-256 digest: $SIGNING_CERT_SHA256" certs.txt
+      - uses: actions/download-artifact@v8
+        with: { name: emulator-output, path: emulator-output }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v1.0.$VERSION_CODE"
-          gh release create "$tag" brain-dump.apk --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
+          gh release create "$tag" brain-dump.apk emulator-output/shots/*.png --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
             --notes "Tap **brain-dump.apk** to download, then open it to install. It installs over older versions and keeps your data."
