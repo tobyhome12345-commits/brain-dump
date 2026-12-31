@@ -239,9 +239,13 @@ def backup_with_the_real_file_picker():
 parts = [[closed_and_asleep, app_update, restart], [done_and_snooze_buttons, time_zone, backup_with_the_real_file_picker],
          [clock_change, tapping_opens_the_item, restart_and_still_locked]]
 tests = parts[int(sys.argv[1]) - 1]
-adb("root")
-time.sleep(3)
-adb("wait-for-device")
+# Restarting adb as root drops the connection, and right after starting up it can take a few goes.
+for _ in range(10):
+    adb("root", check=False)
+    time.sleep(3)
+    adb("wait-for-device")
+    if sh("id -u", check=False).strip() == "0": break
+assert sh("id -u").strip() == "0", "couldn't become root, which setting the clock needs"
 sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
 sh("svc wifi enable; settings put global auto_time 0; settings put global auto_time_zone 0; settings put system screen_off_timeout 1800000")
 # The first start makes the app's folder.
