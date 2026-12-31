@@ -17,6 +17,7 @@ import app.braindump.core.ChangeKind
 import app.braindump.core.ClockTime
 import app.braindump.core.Filer
 import app.braindump.core.Item
+import app.braindump.core.ListTalk
 import app.braindump.core.MUST_PASS
 import app.braindump.core.Reminders
 import app.braindump.core.Sorter
@@ -402,7 +403,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
             // Typing "health" means the "Health" list that's already there.
             val typed = item.list?.trim()?.ifEmpty { null }
             val list = saved.firstNotNullOfOrNull { other -> other.list?.takeIf { it.equals(typed, ignoreCase = true) } } ?: typed
-            saved.map { if (it.id == item.id) item.copy(text = item.text.trim(), list = list) else it }
+            saved.map { if (it.id == item.id) item.copy(text = item.text.trim(), list = list, notLists = item.notLists.filterNot { name -> ListTalk.sameList(list, name) }.toSet()) else it }
         }
         if (item.list.isNullOrBlank()) makeLists()
     }

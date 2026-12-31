@@ -105,7 +105,9 @@ private fun LastDumpCard(vm: MainViewModel, data: AppData, dump: LastDump) {
                     val what = when (change.kind) {
                         // The list turns up a moment later, once the AI has picked it.
                         ChangeKind.ADDED -> data.saved.find { it.id == item.id }?.list?.let { "Added to $it" } ?: "Added"
-                        ChangeKind.UPDATED -> "Updated"
+                        ChangeKind.UPDATED -> if (!change.onlyList) "Updated" else {
+                            data.saved.find { it.id == item.id }?.list?.let { "Moved to $it" } ?: "Taken out of ${change.before?.list}"
+                        }
                         ChangeKind.REMOVED -> "Removed"
                         ChangeKind.ALREADY_SAVED -> "Already saved"
                     }

@@ -51,6 +51,9 @@ val SECRET = listOf(
     lists(saved("T|Pay Mia back|-|-|Money", "T|Walk the dog|-|-|Pets"), "clean the hamster cage", "Clean the hamster cage>Pets", "T|Clean the hamster cage|-|-"),
     lists(saved("T|Mop the floor|-|-|Chores"), "what if i wrote a song about rain", "Mop the floor ; song about rain", "I|What if i wrote a song about rain ~ Write a song about rain ~ Song about rain|-|-"),
     lists(saved("R|Eye test|2|-|Health", "T|Buy pears|-|-|Shopping"), "blood test on monday 9am", "Blood test>Health", "R|Blood test|5|09:00"),
+    lists(saved("R|Sleepover at Zaras|3|-|School", "T|Spelling test|-|-|School"), "zaras sleepover isnt school", "Sleepover at Zaras!School").copy(group = "changing lists"),
+    lists(saved("T|Fix the shed door|-|-|Pets", "T|Brush the pony|-|-|Pets"), "the shed door isnt pets and get nails", "Fix the shed door!Pets", "T|Get nails|-|-").copy(group = "changing lists"),
+    lists(saved("T|Learn the drums|-|-|House jobs", "R|Choir|2|16:00|Music"), "drums should go in the music list", "Learn the drums>Music").copy(group = "changing lists"),
 )
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =

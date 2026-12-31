@@ -14,7 +14,8 @@ import java.time.LocalDateTime
  * - a fifth part, on saved items only, is the list it is in
  *
  * [lists] checks the lists the AI made: things joined by `+` must share a list, things split by `;` must not,
- * and `Buy cheese>Shopping` must go in that list.
+ * `Buy cheese>Shopping` must go in that list, and `Buy cheese!Shopping` must be in any other list. Only things with `>` or `!` may leave
+ * the list they were in.
  *
  * In [expect], `2=` means saved item 2 is untouched and `2>R|...` means it was changed to this.
  * A saved item that isn't listed must be gone. Anything else must be a new item.
@@ -90,5 +91,11 @@ val MUST_PASS = listOf(
         listOf("R|Dentist|1|20:00", "R|Optomatrist|5|18:00", "R|Take out the bins|0|night", "R|Bin truck comes|3|06:00", "R|My birthday|0*year/5|-"),
         emptyList(), listOf("1=", "2=", "3=", "4=", "5="),
         lists = "Dentist + Optomatrist ; Take out the bins + Bin truck comes ; My birthday",
+    ),
+    AiCase(
+        "Not in that list", "changing lists",
+        listOf("R|Dinner with Nan|3|-|Family", "R|Captain Noodle visits my house|1|17:00|Family", "T|Buy milk|-|-|Shopping"),
+        listOf("Captain Noodle isnt my family"), listOf("1=", "2=", "3="),
+        lists = "Captain Noodle visits my house!Family",
     ),
 )

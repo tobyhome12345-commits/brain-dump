@@ -31,6 +31,10 @@ After that, `Filer` asks the model a separate small question: which list does ea
 already exists or makes up a new one. There are no built-in lists, and vague names like "Tasks" are refused. The model only
 picks a name here, so it can't change the things themselves. If it fails, they stay saved without a list and are tried again later.
 
+"Ella isn't family" or "move judo to Clubs" is about a list, not a new thing. `ListTalk` spots that in plain code before the AI sees
+the dump. It only acts when both a saved thing and its list are named. The list it was taken out of is remembered, so `Filer` never puts
+it back there.
+
 ## Reminders
 
 `core/Reminders.kt` decides who is reminded and when, with no Android in it. `remind/Alarms.kt` sets one alarm, for the soonest
@@ -71,7 +75,7 @@ Settings > Save a backup writes the saved things, original dumps, draft and remi
 ```
 ci/ai-tests.sh model.litertlm practice    # 80 tests used for improving it
 ci/ai-tests.sh model.litertlm secret      # 39 tests that only report pass or fail
-ci/ai-tests.sh model.litertlm must        # the 11 that must always pass
+ci/ai-tests.sh model.litertlm must        # the 12 that must always pass
 ```
 
 Putting `[ai-tests]` in a commit message runs all of them on GitHub, split over several machines.
@@ -80,7 +84,7 @@ Version 1.3 on Qwen3-1.7B: 78 of 80 practice, 37 of 39 secret, must-pass 11 of 1
 Known weak spot: it sometimes makes two lists that mean the same, like "Education" and "School".
 
 The secret tests must not be used for tuning. If one has to be opened to find a problem, replace it with a new one.
-The debug screen's **Run AI tests** button runs the 11 must-pass tests on the phone, with made-up items only.
+The debug screen's **Run AI tests** button runs the 12 must-pass tests on the phone, with made-up items only.
 
 ## Releases
 

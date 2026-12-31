@@ -251,6 +251,36 @@ class AppTest : ScreenTest() {
         assertTrue(ui.onAllNodesWithText("Tomorrow").fetchSemanticsNodes().size == 1)
     }
 
+    @Test
+    fun `saying something isn't in the right list moves it, and undo puts it back`() {
+        open()
+        type("captain noodle visits my house tomorrow at 5pm, dinner with nan")
+        sortNow()
+        waitForLists()
+        assertEquals(setOf<String?>("Family"), lists().values.toSet())
+        val before = store.data.value.saved
+        type("Captain Noodle isnt my family")
+        sortNow()
+        see("Moved to Visitors: Captain noodle visits my house, tomorrow 5:00 pm")
+        screenshot("40-moved-list")
+        assertEquals(mapOf("Captain noodle visits my house" to "Visitors", "Dinner with nan" to "Family"), lists())
+        tap("Undo")
+        ui.waitForIdle()
+        assertEquals(before, store.data.value.saved)
+        assertEquals("Captain Noodle isnt my family", store.data.value.draft)
+        sortNow()
+        see("Moved to Visitors")
+        tap("Saved lists")
+        see("Visitors")
+        screenshot("41-new-list")
+
+        // Closed and opened again, it stays out of Family.
+        store.writeNow()
+        open()
+        assertEquals("Visitors", lists()["Captain noodle visits my house"])
+        assertEquals(setOf("Family"), store.data.value.saved.first().notLists)
+    }
+
     /** Exactly what version 1.0 wrote: items without dates, original dumps with the time they were saved. */
     @Test
     fun `version 1_0 data is kept and gets real dates`() {
@@ -402,18 +432,18 @@ class AppTest : ScreenTest() {
         ui.onNodeWithText("Run AI tests").performScrollTo()
         screenshot("14-debug")
         tap("Run AI tests")
-        see("11 of 11 passed")
-        ui.onNodeWithText("11 of 11 passed").performScrollTo()
+        see("12 of 12 passed")
+        ui.onNodeWithText("12 of 12 passed").performScrollTo()
         screenshot("15-ai-tests")
         ui.onNodeWithText("Copy test results").performScrollTo().performClick()
-        assertTrue("11 of 11 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertTrue("12 of 12 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
 
         ai.mood = FakeAi.Mood.BROKEN
         ai.listsBroken = true
         ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
-        see("0 of 11 passed")
-        ui.onNodeWithText("0 of 11 passed").performScrollTo()
+        see("0 of 12 passed")
+        ui.onNodeWithText("0 of 12 passed").performScrollTo()
         screenshot("16-ai-tests-failing")
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
     }

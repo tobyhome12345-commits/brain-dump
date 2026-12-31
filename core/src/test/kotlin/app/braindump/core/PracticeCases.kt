@@ -96,4 +96,16 @@ private fun listPractice() = listOf(
     lists(saved("I|Haunted lift game|-|-", "I|Game where the floor is lava|-|-", "T|Call Grandad|-|-"), null, "Haunted lift game + Game where the floor is lava ; Call Grandad"),
     lists(saved("R|Church bbq|4|-", "T|Practise bible reading for church|-|-", "T|Fix bike|-|-"), null, "Church bbq + Practise bible reading for church ; Fix bike"),
     lists(saved("T|French vocab|-|-", "T|History essay|-|-", "T|Empty dishwasher|-|-"), null, "French vocab + History essay ; Empty dishwasher"),
+
+    // Talking about lists instead of things.
+    changing("captain noodle isnt my family", saved("R|Captain Noodle visits my house|1|17:00|Family"), "Captain Noodle visits my house!Family"),
+    changing("the goldfish isnt a house job", saved("T|Clean out the goldfish|-|-|House jobs", "T|Hoover stairs|-|-|House jobs"), "Clean out the goldfish!House jobs"),
+    changing("judo isnt school, its a club", saved("R|Judo|2|17:00|School", "T|Maths homework|-|-|School"), "Judo>Club"),
+    changing("move ice skating to sport", saved("R|Ice skating with Priya|3|-|Friends", "R|Tennis|2|-|Sport", "R|Sleepover|4|-|Friends"), "Ice skating with Priya>Sport"),
+    changing("take the vet out of shopping", saved("R|Vet for Biscuit|1|9:15?|Shopping", "T|Buy stamps|-|-|Shopping"), "Vet for Biscuit!Shopping"),
+    changing("buy string and the kite isnt school", saved("T|Fix the kite|-|-|School", "T|Buy glue|-|-|Shopping"), "Fix the kite!School", "T|Buy string|-|-"),
+    changing("captain noodle isnt my family", saved("R|Nans birthday|7|-|Family", "T|Buy milk|-|-|Shopping"), "Nans birthday>Family", "T|Captain noodle isnt my family ~ Captain noodle isnt family|-|-"),
 )
+
+private fun changing(dump: String, saved: List<String>, lists: String, vararg expect: String) =
+    lists(saved, dump, lists, *expect).copy(group = "changing lists")

@@ -68,6 +68,7 @@ class FakeAi(private val store: Store) : PhoneAi {
     private fun makeLists(question: String): String {
         listCalls++
         if (listsBroken) return "{"
+        if ("is not Family" in question) return """{"1":{"thing":"${question.substringAfter("New things:\n1. ").lines().first()}","list":"Visitors"}}"""
         return Regex("(?m)^(\\d+)\\. (.+)$").findAll(question.substringAfter("New things:")).joinToString(",", "{", "}") { match ->
             val (number, thing) = match.destructured
             val list = LISTS.entries.find { (words, _) -> Regex(words, RegexOption.IGNORE_CASE).containsMatchIn(thing) }?.value ?: "Bits and bobs"
@@ -81,7 +82,7 @@ class FakeAi(private val store: Store) : PhoneAi {
     private companion object {
         val LISTS = mapOf(
             "dentist|optomatrist|vet" to "Health", "\\bbins?\\b|plate" to "Chores", "birthday" to "Birthdays", "homework|form" to "School",
-            "\\bbuy\\b" to "Shopping", "comic|juggle|game" to "Making things", "swim|judo" to "Sport",
+            "\\bbuy\\b" to "Shopping", "comic|juggle|game" to "Making things", "swim|judo" to "Sport", "noodle|nan\\b" to "Family",
         )
     }
 }

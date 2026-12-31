@@ -19,9 +19,10 @@ class Sorter(
         onPart: (part: Int, total: Int) -> Unit = { _, _ -> },
     ): DumpResult {
         val now = clock()
-        val parts = TextSplitter.split(note)
-        var items = saved
-        val touched = mutableListOf<Change>()
+        val lists = ListTalk(dumpNumber, now.toLocalDate(), WhenParser(now, dayFirst)).read(note, saved)
+        val parts = TextSplitter.split(lists.rest)
+        var items = lists.items
+        val touched = lists.changes.toMutableList()
         val covered = mutableListOf<String>()
         parts.forEachIndexed { index, part ->
             onPart(index + 1, parts.size)
@@ -41,7 +42,7 @@ class Sorter(
             touched += again.changes
             covered += again.covered
         }
-        return DumpResult(items, summary(saved, items, touched), LeftOut.find(note, covered))
+        return DumpResult(items, summary(saved, items, touched), lists.reasons + LeftOut.find(lists.rest, covered))
     }
 
     /** If the AI can't answer for the whole part, it gets one sentence at a time, so one hard bit doesn't block the others. */

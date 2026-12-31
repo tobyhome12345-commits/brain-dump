@@ -44,6 +44,8 @@ data class Item(
     val changedAt: Long = 0,
     /** The name of the list it is in, made up by the AI. Null until the AI has filed it. */
     val list: String? = null,
+    /** Lists the person said it doesn't belong in, so the AI can't put it back there. */
+    val notLists: Set<String> = emptySet(),
     val repeat: Repeat? = null,
     /** How many minutes before to remind the person, when it's different from the usual. */
     val remind: Int? = null,
@@ -54,7 +56,11 @@ data class Item(
 enum class ChangeKind { ADDED, UPDATED, REMOVED, ALREADY_SAVED }
 
 /** What one dump did to one item. */
-data class Change(val kind: ChangeKind, val before: Item?, val after: Item?)
+data class Change(val kind: ChangeKind, val before: Item?, val after: Item?) {
+    /** It moved to another list, and nothing else about it is different. */
+    val onlyList get() = before != null && after != null && before.list != null && before.list != after.list &&
+        after == before.copy(list = after.list, notLists = after.notLists, changedAt = after.changedAt)
+}
 
 /** [skipped] holds bits of the dump the AI did nothing with, so they are never lost silently. */
 data class DumpResult(val items: List<Item>, val changes: List<Change>, val skipped: List<String>)

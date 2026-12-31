@@ -48,7 +48,11 @@ class AiCaseRunner(private val ai: TextAi) {
         val savedIds = saved.map { it.id }.toSet()
         val fresh = items.filter { it.id !in savedIds }.toMutableList()
 
-        val kept = keeps.all { id -> items.find { it.id == id }?.let(::plainly) == saved.find { it.id == id }?.let(::plainly) }
+        val kept = keeps.all { id ->
+            val was = saved.first { it.id == id }
+            // Being taken out of a list counts as touched, but not as changed.
+            items.find { it.id == id }?.let { if (it.list != was.list && was.list != null) it.copy(changedAt = was.changedAt) else it }?.let(::plainly) == plainly(was)
+        }
         val listed = case.lists.isEmpty() || listsFit(case.lists, items, saved)
         val changed = changes.all { (id, line) -> items.find { it.id == id }?.let { fits(it, line) } == true }
         val gone = savedIds.none { id -> id !in keeps && id !in changes && items.any { it.id == id } }
@@ -98,14 +102,19 @@ class AiCaseRunner(private val ai: TextAi) {
     }
 
     /** A new list on a thing that had none isn't a change to the thing. */
-    private fun plainly(item: Item) = item.copy(list = null)
+    private fun plainly(item: Item) = item.copy(list = null, notLists = emptySet())
 
     private fun listsFit(rule: String, items: List<Item>, saved: List<Item>): Boolean {
         fun listOf(text: String) = items.single { Matcher.sameThing(it.text, text.trim()) || plain(it.text).containsAll(plain(text)) }.list
-        val moved = saved.any { old -> old.list != null && items.find { it.id == old.id }?.list?.let { it != old.list } == true }
+        val (single, together) = rule.split(";").map { it.trim() }.partition { '>' in it || '!' in it }
+        val mayMove = single.map { it.substringBefore('>').substringBefore('!') }
+        val moved = saved.any { old ->
+            old.list != null && mayMove.none { Matcher.sameThing(it, old.text) } && items.find { it.id == old.id }?.list != old.list
+        }
         if (moved || items.any { it.list == null }) return false
-        if ('>' in rule) return listOf(rule.substringBefore('>')) == rule.substringAfter('>')
-        val groups = rule.split(";").map { group -> group.split("+").map(::listOf).distinct() }
+        val right = single.all { if ('>' in it) listOf(it.substringBefore('>')) == it.substringAfter('>') else listOf(it.substringBefore('!')) != it.substringAfter('!') }
+        if (!right) return false
+        val groups = together.map { group -> group.split("+").map(::listOf).distinct() }
         return groups.all { it.size == 1 } && groups.flatten().distinct().size == groups.size
     }
 

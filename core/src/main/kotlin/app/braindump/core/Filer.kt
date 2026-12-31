@@ -18,7 +18,9 @@ class Filer(private val ai: TextAi) {
     suspend fun file(items: List<Item>, onNamed: (Map<String, String>) -> Unit = {}): List<Item> {
         var all = items
         var failures = 0
-        val batches = ArrayDeque(items.filter { it.list == null }.chunked(BATCH))
+        // Something the person took out of a list gets its own question, so that list can be left out of it.
+        val (corrected, others) = items.filter { it.list == null }.partition { it.notLists.isNotEmpty() }
+        val batches = ArrayDeque(corrected.map { listOf(it) } + others.chunked(BATCH))
         while (batches.isNotEmpty() && failures < MAX_FAILURES) {
             val batch = batches.removeFirst()
             val names = try {
@@ -37,13 +39,16 @@ class Filer(private val ai: TextAi) {
 
     private suspend fun name(batch: List<Item>, all: List<Item>): Map<String, String> {
         val lists = all.mapNotNull { it.list }.distinct()
+        val not = batch.flatMap { it.notLists }
         val problem = try {
-            return read(ai.generate(request(batch, all, null), attempt = 0), batch, lists)
+            return read(ai.generate(request(batch, all.filterNot { it.isIn(not) }, null), attempt = 0), batch, lists)
         } catch (e: BadReplyException) {
             e.problem
         }
-        return read(ai.generate(request(batch, all, problem), attempt = 1), batch, lists)
+        return read(ai.generate(request(batch, all.filterNot { it.isIn(not) }, problem), attempt = 1), batch, lists)
     }
+
+    private fun Item.isIn(lists: List<String>) = lists.any { ListTalk.sameList(list, it) }
 
     private fun request(batch: List<Item>, all: List<Item>, problem: String?): AiRequest {
         val lists = all.filter { it.list != null }.groupBy { it.list!! }.entries.toList().takeLast(MAX_LISTS)
@@ -51,9 +56,12 @@ class Filer(private val ai: TextAi) {
             .ifEmpty { "(none yet)" }
         val things = batch.withIndex().joinToString("\n") { (i, item) -> "${i + 1}. ${item.text.oneLine()}" }
         val again = problem?.let { "\n\nYour last reply was rejected: $it. Reply again with only the JSON." }.orEmpty()
+        val not = batch.flatMap { it.notLists }.distinct().joinToString(" or ")
+        // Without a nudge, the AI can't think of anything but "Other".
+        val nudge = if (not.isEmpty()) "" else "\n\nThe person says thing 1 is not $not. What is happening in it? Name the list after that, like \"Visitors\", \"Gaming\" or \"Repairs\"."
         val keys = batch.indices.map { "\"${it + 1}\"" }
         val schema = """{"type":"object","properties":{${keys.joinToString(",") { "$it:$THING" }}},"required":[${keys.joinToString(",")}],"additionalProperties":false}"""
-        return AiRequest(SYSTEM, EXAMPLES, question(lists, things) + again, schema)
+        return AiRequest(SYSTEM, EXAMPLES, question(lists, things) + nudge + again, schema)
     }
 
     private fun read(reply: String, batch: List<Item>, lists: List<String>): Map<String, String> {
@@ -75,6 +83,7 @@ class Filer(private val ai: TextAi) {
             if (name.none(Char::isLetter)) bad("a list name was empty")
             if (name.length > MAX_NAME || name.split(" ").size > 3) bad("\"$name\" is too long for a list name")
             if (NoteWords.tokens(name).joinToString(" ") in TOO_VAGUE) bad("\"$name\" says nothing about what \"${item.text.oneLine()}\" is. Name the topic instead")
+            if (item.notLists.any { ListTalk.sameList(it, name) }) bad("\"${item.text.oneLine()}\" is not about \"$name\". Name something else it is about")
             item.id to (known.find { it.equals(name, ignoreCase = true) || Matcher.sameThing(it, name) } ?: name.also { known += it })
         }
     }
