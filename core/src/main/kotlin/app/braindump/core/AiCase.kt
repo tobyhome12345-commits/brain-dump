@@ -8,8 +8,13 @@ import java.time.LocalDateTime
  * Items are written `kind|text|day|time`:
  * - kind: T (to-do), I (idea), R (reminder)
  * - text: ` ~ ` separates wordings that are equally right
- * - day: how many days after [NOW], or `-` for none
+ * - day: how many days after [NOW], or `-` for none. `*` adds a repeat: `2*fri`, `-*day`, `-*2week`, or `0*year/5` for 5 years
  * - time: `17:00` when am/pm is certain, `6:30?` when it isn't, a part of the day like `night`, or `-`
+ *
+ * - a fifth part, on saved items only, is the list it is in
+ *
+ * [lists] checks the lists the AI made: things joined by `+` must share a list, things split by `;` must not,
+ * and `Buy cheese>Shopping` must go in that list.
  *
  * In [expect], `2=` means saved item 2 is untouched and `2>R|...` means it was changed to this.
  * A saved item that isn't listed must be gone. Anything else must be a new item.
@@ -20,6 +25,7 @@ data class AiCase(
     val saved: List<String>,
     val dumps: List<String>,
     val expect: List<String>,
+    val lists: String = "",
 ) {
     companion object {
         /** Every test happens at the same moment: Wednesday 13 January 2027, 10 in the morning. */
@@ -27,7 +33,7 @@ data class AiCase(
     }
 }
 
-/** The five that must always pass. The "Run AI tests" button runs these on the phone. */
+/** The ones that must always pass. The "Run AI tests" button runs these on the phone. */
 val MUST_PASS = listOf(
     AiCase(
         "Dentist moved", "moving", emptyList(),
@@ -53,5 +59,21 @@ val MUST_PASS = listOf(
         "Three things in one dump", "several at once", emptyList(),
         listOf("Feed the dog, clean my room, idea for a haunted lift game"),
         listOf("T|Feed the dog|-|-", "T|Clean my room|-|-", "I|Haunted lift game ~ Idea for a haunted lift game|-|-"),
+    ),
+    AiCase(
+        "Birthday every year", "repeats", emptyList(),
+        listOf("Every year on this day for the next 5 years is my birthdays"),
+        listOf("R|My birthday ~ My birthdays|0*year/5|-"),
+    ),
+    AiCase(
+        "Bins twice and the bin truck", "two days", listOf("R|Dentist|1|20:00", "R|Optomatrist|1|20:00"),
+        listOf("Optomatrist is in 5 days at 6pm now. I should take out the bins tomorrow and tonight but the bin truck comes in 3 days at 6am"),
+        listOf("1=", "2>R|Optomatrist|5|18:00", "R|Take out the bins|1|-", "R|Take out the bins|0|night", "R|Bin truck comes ~ Bin truck|3|06:00"),
+    ),
+    AiCase(
+        "The AI makes its own lists", "lists",
+        listOf("R|Dentist|1|20:00", "R|Optomatrist|5|18:00", "R|Take out the bins|0|night", "R|Bin truck comes|3|06:00", "R|My birthday|0*year/5|-"),
+        emptyList(), listOf("1=", "2=", "3=", "4=", "5="),
+        lists = "Dentist + Optomatrist ; Take out the bins + Bin truck comes ; My birthday",
     ),
 )
