@@ -170,6 +170,13 @@ class SorterTest {
         assertEquals(listOf("Research about the plants|Today", "Project due|Wed 3 Feb"), words(note))
         assertEquals(listOf("Finish my essay|Tonight", "Essay due|Fri 15 Jan"), words("finish my essay tonight, its due friday"))
         assertEquals(listOf("Buy a card|Today", "Mums birthday|Sat 16 Jan"), words("buy a card today for mums birthday on saturday"))
+        // The AI called it a change to the job. The job keeps its own day.
+        val poster = Item("Start the poster", id = "p", date = today.plusDays(3), changedAt = 1)
+        val change = "start the poster on saturday for my science project due in 2 weeks"
+        assertEquals(
+            listOf("Start the poster|Sat 16 Jan", "Science project due|Wed 27 Jan"),
+            show(sort(change, listOf(poster), reply(update(1, change, "Start the poster", "saturday for my science project due in 2 weeks"))).items),
+        )
         // Nothing gets lost off the end.
         assertEquals(listOf("Revise|Today", "Maths test|Fri 15 Jan", "Buy glue"), words("revise today for the maths test on friday and buy glue"))
         // These are one thing.

@@ -60,6 +60,11 @@ class Sorter(
                     return@flatMap if (several.size > 1 && same.first() !== action) emptyList() else several
                 }
                 val item = action.savedItem ?: return@flatMap listOf(action)
+                if (action is Action.Update) {
+                    // The event's day must never end up on the job.
+                    val (job, event) = Matcher.changeAndEvent(action.says, item, parser) ?: (null to "")
+                    if (job != null) return@flatMap listOf(Action.Update(job, item, "", "")) + Matcher.severalDays(Action.Add(event, "", ""), parser)
+                }
                 val extras = Matcher.separateThings(action.says, item)
                 if (extras.isEmpty()) return@flatMap listOf(action)
                 // Two things glued together. The second one becomes its own action, in the person's own words.

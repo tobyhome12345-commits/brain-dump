@@ -175,6 +175,14 @@ object Matcher {
         return listOf(clause)
     }
 
+    /** A change to [item] that also says what it's for, on another day: "poster is saturday for my project in 2 weeks". */
+    fun changeAndEvent(says: String, item: Item, parser: WhenParser): Pair<String, String>? {
+        val (job, event) = cutAtLink(says, parser).takeIf { it.size == 2 } ?: return null
+        val inJob = naming(job)
+        val own = naming(item.text)
+        return (job to event).takeIf { own.isNotEmpty() && own.all { word -> inJob.any { sameWord(it, word) } } }
+    }
+
     /**
      * Takes apart one new thing that is really several: "bins tomorrow and tonight but the truck comes in 3 days" is two
      * bin reminders and a truck, and "research plants today for my project in 3 weeks" is a job and a due date.
