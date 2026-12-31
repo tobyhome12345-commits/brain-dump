@@ -32,8 +32,9 @@ class EmulatorTest {
     private val file = File(app.cacheDir, "emulator-test.json").apply { delete() }
 
     private fun open(): Pair<ActivityScenario<MainActivity>, Store> {
-        val store = Store(file, CoroutineScope(SupervisorJob() + Dispatchers.Default))
-        app.servicesForTest = Services(store, FakeModels(), FakeAi(store)) { false }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val store = Store(file, scope)
+        app.servicesForTest = Services(app, scope, store, FakeModels(), FakeAi(store)) { false }
         return ActivityScenario.launch(MainActivity::class.java) to store
     }
 

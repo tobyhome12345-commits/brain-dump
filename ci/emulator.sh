@@ -4,28 +4,7 @@
 set -euo pipefail
 test_class="app.braindump.$1"
 memory="$2"
-image="system-images;android-36;google_apis;x86_64"
-sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-out="$PWD/emulator-output"
-export ANDROID_AVD_HOME="$HOME/avd"
-mkdir -p "$out" "$ANDROID_AVD_HOME"
-
-echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-sudo udevadm control --reload-rules
-sudo udevadm trigger --name-match=kvm
-
-(yes || true) | "$sdkmanager" "emulator" "platform-tools" "$image" > /dev/null
-echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "$image" -d pixel_7_pro --force
-echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/test.avd/config.ini"
-
-"$ANDROID_HOME/emulator/emulator" -avd test -memory "$memory" -cores 4 -no-window -no-audio -no-boot-anim \
-  -no-snapshot -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
-
-adb="$ANDROID_HOME/platform-tools/adb"
-timeout 600 "$adb" wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done'
-"$adb" shell settings put global window_animation_scale 0
-"$adb" shell settings put global transition_animation_scale 0
-"$adb" shell settings put global animator_duration_scale 0
+source ci/start-emulator.sh
 
 # Updating from version 1.0: install the old app, give it saved items, then install the new one on top.
 if [ -n "${OLD_APK:-}" ]; then
@@ -39,7 +18,7 @@ if [ -n "${OLD_APK:-}" ]; then
   "$adb" shell am force-stop $app
   "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
   "$adb" shell am start -W -n $app/.MainActivity; sleep 8
-  "$adb" shell screencap -p /data/local/tmp/new.png && "$adb" pull /data/local/tmp/new.png "$out/update-2-version-1.2.png"
+  "$adb" shell screencap -p /data/local/tmp/new.png && "$adb" pull /data/local/tmp/new.png "$out/update-2-this-version.png"
   "$adb" shell run-as $app cat $data > "$out/updated-data.json"
   python3 ci/check-update.py "$out/updated-data.json"
   "$adb" uninstall $app

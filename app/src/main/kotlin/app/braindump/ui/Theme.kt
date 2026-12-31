@@ -41,3 +41,6 @@ val whenColor = Color(0xFFA9BEFF)
 
 @Composable
 fun BrainDumpTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors, content = content)
+
+/** For things that should already be done. */
+val lateColor = Color(0xFFFFB4A8)

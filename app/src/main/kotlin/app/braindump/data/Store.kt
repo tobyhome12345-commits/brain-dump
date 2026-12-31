@@ -2,6 +2,8 @@ package app.braindump.data
 
 import android.util.AtomicFile
 import app.braindump.core.Item
+import app.braindump.core.ReminderSettings
+import app.braindump.core.ReminderState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,8 @@ data class AppData(
     val saved: List<Item> = emptyList(),
     val originals: List<Original> = emptyList(),
     val debug: DebugInfo = DebugInfo(),
+    val reminderSettings: ReminderSettings = ReminderSettings(),
+    val reminders: ReminderState = ReminderState(),
 )
 
 /** Everything the app remembers, in one small file that is rewritten after every change. */

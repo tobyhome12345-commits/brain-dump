@@ -1,6 +1,5 @@
 package app.braindump
 
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -8,9 +7,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,92 +15,25 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
-import app.braindump.core.WhenText
 import app.braindump.data.DebugInfo
-import app.braindump.data.Store
 import app.braindump.model.ModelState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
-/**
- * Drives the real screens with a fake AI and a fake download, and takes the screenshots.
- * The screen is about the size of an S24 Ultra at its default zoom.
- */
-@OptIn(ExperimentalRoborazziApi::class, ExperimentalTestApi::class)
-@RunWith(AndroidJUnit4::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w412dp-h892dp-xxhdpi")
-class AppTest {
-    @get:Rule val ui = createEmptyComposeRule()
-
-    private val file = File(ApplicationProvider.getApplicationContext<Context>().filesDir, "brain-dump.json")
-    private lateinit var store: Store
-    private lateinit var ai: FakeAi
-    private lateinit var models: FakeModels
-    private lateinit var scope: CoroutineScope
-    private var scenario: ActivityScenario<MainActivity>? = null
-    private var onMobileData = false
-    private var now = LocalDateTime.of(2027, 1, 13, 10, 0)
-
+@OptIn(ExperimentalTestApi::class)
+class AppTest : ScreenTest() {
     private val ramble = "um hi so much to do. finish my maths homework, text sam back about the weekend, " +
         "what if i made a comic about a time travelling hamster, dentist is tuesday at 4:15"
-
-    /** Starts the app from whatever is on disk, like opening it after it was fully closed. */
-    private fun open(model: ModelState = FakeModels.READY, mood: FakeAi.Mood = FakeAi.Mood.GOOD) {
-        close()
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        store = Store(file, scope)
-        ai = FakeAi(store).also { it.mood = mood }
-        models = FakeModels(model)
-        ApplicationProvider.getApplicationContext<BrainDumpApp>().servicesForTest = Services(store, models, ai, clock = { now }) { onMobileData }
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        ui.waitForIdle()
-    }
-
-    @After
-    fun close() {
-        scenario?.close()
-        scenario = null
-        if (::scope.isInitialized) scope.cancel()
-    }
-
-    private fun screenshot(name: String) {
-        ui.waitForIdle()
-        captureScreenRoboImage("build/screenshots/$name.png")
-    }
-
-    private fun saved(on: LocalDateTime = now) = store.data.value.saved.map { item ->
-        listOfNotNull(item.text, WhenText.full(item, on.toLocalDate())).joinToString("|")
-    }
-    private fun lists() = store.data.value.saved.associate { it.text to it.list }
-    private fun waitForLists() = ui.waitUntil(5_000) { store.data.value.saved.none { it.list == null } }
-    private fun clip() = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
-        .primaryClip!!.getItemAt(0).text.toString()
-    private fun sortNow() = tap("Sort it")
-    private fun type(text: String) = ui.onNodeWithTag("ramble").performTextReplacement(text)
-    private fun tap(text: String) = ui.onNodeWithText(text).performClick()
-    private fun see(text: String) = ui.waitUntil(5_000) { ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
     fun `first launch shows size, Wi-Fi warning, progress and pause`() {

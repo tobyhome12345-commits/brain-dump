@@ -15,7 +15,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "1.2.${System.getenv("VERSION_CODE") ?: "0-dev"}"
+        versionName = "1.3.${System.getenv("VERSION_CODE") ?: "0-dev"}"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -51,6 +51,8 @@ android {
             it.systemProperty("roborazzi.test.record", "true")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.maxHeapSize = "3g"
+            // The two screen suites run side by side.
+            it.maxParallelForks = 2
         }
     }
 

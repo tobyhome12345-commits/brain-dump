@@ -45,6 +45,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.braindump.MainViewModel
 import app.braindump.core.ClockTime
 import app.braindump.core.Item
+import app.braindump.core.ReminderSettings
 import app.braindump.core.WhenText
 import app.braindump.core.after
 import app.braindump.core.on
@@ -94,6 +95,11 @@ fun EditItemDialog(vm: MainViewModel, item: Item, lists: List<String>, onClose: 
                         SecondButton("${WhenText.time(time)} pm", { edited = edited.sure(pm = true) }, Modifier.weight(1f))
                     }
                 }
+                if (edited.date != null && edited.time?.sure == true) {
+                    Text("Remind me", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    ReminderChoices(edited.remind, "The usual") { edited = edited.copy(remind = it) }
+                }
+                Quiet(vm.reminderFor(edited))
                 edited.repeat?.let { repeat ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Quiet("Repeats ${WhenText.repeats(repeat, edited.part.takeIf { edited.date == null })}", Modifier.weight(1f))
@@ -147,6 +153,22 @@ private fun WhenRow(label: String, canClear: Boolean, clearLabel: String, onPick
     }
 }
 
+/** [usual] adds a choice for "no choice of its own", which is null. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ReminderChoices(selected: Int?, usual: String?, onPick: (Int?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (choice in listOfNotNull(usual).map { null } + ReminderSettings.CHOICES) {
+            FilterChip(
+                selected = choice == selected,
+                onClick = { onPick(choice) },
+                label = { Text(choice?.let(ReminderSettings::name) ?: usual.orEmpty(), fontSize = 16.sp) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PickDate(start: LocalDate, onClose: () -> Unit, onPicked: (LocalDate) -> Unit) {
@@ -166,7 +188,7 @@ private fun PickDate(start: LocalDate, onClose: () -> Unit, onPicked: (LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickTime(start: ClockTime?, onClose: () -> Unit, onPicked: (ClockTime) -> Unit) {
+internal fun PickTime(start: ClockTime?, onClose: () -> Unit, onPicked: (ClockTime) -> Unit) {
     val state = rememberTimePickerState(start?.hour ?: 12, start?.minute ?: 0, is24Hour = false)
     AlertDialog(
         onDismissRequest = onClose,

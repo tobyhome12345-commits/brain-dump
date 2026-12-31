@@ -7,12 +7,19 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.UUID
 
 object DateAsText : KSerializer<LocalDate> {
     override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
     override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
+}
+
+object DateTimeAsText : KSerializer<LocalDateTime> {
+    override val descriptor = PrimitiveSerialDescriptor("LocalDateTime", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: LocalDateTime) = encoder.encodeString(value.toString())
+    override fun deserialize(decoder: Decoder): LocalDateTime = LocalDateTime.parse(decoder.decodeString())
 }
 
 /** A time of day. When [sure] is false nobody said am or pm, and [hour] is 1 to 12 exactly as written. */
@@ -38,6 +45,8 @@ data class Item(
     /** The name of the list it is in, made up by the AI. Null until the AI has filed it. */
     val list: String? = null,
     val repeat: Repeat? = null,
+    /** How many minutes before to remind the person, when it's different from the usual. */
+    val remind: Int? = null,
 ) {
     val hasWhen get() = date != null || time != null || repeat != null
 }

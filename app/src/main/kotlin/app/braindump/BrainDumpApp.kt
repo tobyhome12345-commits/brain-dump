@@ -1,6 +1,7 @@
 package app.braindump
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.text.format.DateFormat
 import androidx.annotation.VisibleForTesting
@@ -9,6 +10,8 @@ import app.braindump.ai.PhoneAi
 import app.braindump.data.Store
 import app.braindump.model.Models
 import app.braindump.model.PhoneModels
+import app.braindump.remind.Alarms
+import app.braindump.remind.Phone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +20,8 @@ import java.time.LocalDateTime
 
 /** The parts that outlive a single screen. */
 class Services(
+    val context: Context,
+    scope: CoroutineScope,
     val store: Store,
     val models: Models,
     val ai: PhoneAi,
@@ -24,7 +29,10 @@ class Services(
     val dayFirst: Boolean = true,
     val clock: () -> LocalDateTime = LocalDateTime::now,
     val onMobileData: () -> Boolean,
-)
+) {
+    val phone = Phone(context)
+    val alarms = Alarms(context, store, clock).also { it.start(scope) }
+}
 
 class BrainDumpApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -42,7 +50,7 @@ class BrainDumpApp : Application() {
         val models = PhoneModels(this, scope, onError = { error ->
             store.update { it.copy(debug = it.debug.copy(lastError = error)) }
         })
-        return Services(store, models, LiteRtAi(this, store), dayFirst) {
+        return Services(this, scope, store, models, LiteRtAi(this, store), dayFirst) {
             getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
         }
     }

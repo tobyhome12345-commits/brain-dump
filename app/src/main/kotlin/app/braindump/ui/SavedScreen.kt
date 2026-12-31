@@ -47,10 +47,6 @@ import app.braindump.data.Original
 @Composable
 fun SavedScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier) {
     var showOriginals by rememberSaveable { mutableStateOf(false) }
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    data.saved.find { it.id == editing }?.let { item ->
-        EditItemDialog(vm, item, data.saved.mapNotNull { it.list }.distinct()) { editing = null }
-    }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
@@ -65,10 +61,10 @@ fun SavedScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier)
         }
         val soonest = WhenText.soonestFirst(vm.today)
         // Things the AI hasn't put in a list yet come first, with no heading.
-        items(data.saved.filter { it.list == null }.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) { editing = it.id } }
+        items(data.saved.filter { it.list == null }.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) }
         data.saved.filter { it.list != null }.groupBy { it.list!! }.entries.forEachIndexed { i, (list, group) ->
             item(key = "list $list") { SectionTitle(list, listColors[i % listColors.size], group.size) }
-            items(group.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) { editing = it.id } }
+            items(group.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) }
         }
         if (data.originals.isNotEmpty()) {
             item(key = "originals") {
@@ -82,7 +78,7 @@ fun SavedScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
+fun SavedItem(vm: MainViewModel, item: Item) {
     var fixingTime by remember { mutableStateOf(false) }
     val time = item.time
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceVariant) {
@@ -93,7 +89,7 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
                 Checkbox(item.done, { vm.toggleDone(item.id) }, Modifier.semantics { contentDescription = "Done: ${item.text}" })
             }
             Column(
-                Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = onEdit)
+                Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = { vm.editing = item.id })
                     .padding(start = if (canTick) 4.dp else 16.dp, top = 14.dp, bottom = 14.dp),
             ) {
                 Text(

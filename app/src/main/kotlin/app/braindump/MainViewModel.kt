@@ -1,5 +1,6 @@
 package app.braindump
 
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.getValue
@@ -13,21 +14,32 @@ import app.braindump.core.AiCaseResult
 import app.braindump.core.AiCaseRunner
 import app.braindump.core.Change
 import app.braindump.core.ChangeKind
+import app.braindump.core.ClockTime
 import app.braindump.core.Filer
 import app.braindump.core.Item
 import app.braindump.core.MUST_PASS
+import app.braindump.core.Reminders
 import app.braindump.core.Sorter
+import app.braindump.core.WhenText
+import app.braindump.core.sure
 import app.braindump.core.ticked
 import app.braindump.data.AppData
+import app.braindump.data.Backup
+import app.braindump.data.BackupFile
+import app.braindump.data.BadBackupException
 import app.braindump.data.Original
 import app.braindump.model.InstalledModel
 import app.braindump.model.ModelState
+import app.braindump.remind.Check
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 sealed interface Work {
     data object Idle : Work
@@ -44,7 +56,15 @@ data class Undo(val saved: List<Item>, val text: String, val originalId: String)
 
 data class AiTests(val results: List<AiCaseResult>, val running: String?, val problem: String? = null)
 
-enum class Screen { DUMP, SAVED, DEBUG }
+/** What the backup buttons last did. */
+sealed interface BackupStep {
+    data class Said(val message: String) : BackupStep
+    data class Problem(val message: String) : BackupStep
+    /** The file is fine. Nothing changes until the person says so. */
+    data class Ready(val file: BackupFile) : BackupStep
+}
+
+enum class Screen { DUMP, TODAY, SAVED, SETTINGS, CHECKS, DEBUG }
 
 class MainViewModel(private val services: Services) : ViewModel() {
     private val store = services.store
@@ -65,7 +85,20 @@ class MainViewModel(private val services: Services) : ViewModel() {
         private set
     var aiTests by mutableStateOf<AiTests?>(null)
         private set
-    var today: LocalDate by mutableStateOf(services.clock().toLocalDate())
+    var now: LocalDateTime by mutableStateOf(services.clock())
+        private set
+    val today: LocalDate get() = now.toLocalDate()
+
+    /** The saved item whose edit box is open. */
+    var editing by mutableStateOf<String?>(null)
+
+    /** The phone's settings that can stop reminders, looked at again every time the app comes back. */
+    var checks by mutableStateOf(services.phone.checks())
+        private set
+    var backup by mutableStateOf<BackupStep?>(null)
+
+    /** What was here before a backup was loaded, so that can be taken back. */
+    var beforeBackup by mutableStateOf<AppData?>(null)
         private set
 
     /** True while the AI is choosing lists. */
@@ -96,6 +129,10 @@ class MainViewModel(private val services: Services) : ViewModel() {
         }
     }
 
+    fun back() {
+        screen = if (screen == Screen.CHECKS) Screen.SETTINGS else Screen.DUMP
+    }
+
     fun type(text: String) {
         draft = text
         store.update { it.copy(draft = text) }
@@ -105,8 +142,14 @@ class MainViewModel(private val services: Services) : ViewModel() {
 
     /** Called every minute while the app is open, so "Tomorrow" turns into "Today" at midnight. */
     fun checkDate() {
-        today = services.clock().toLocalDate()
+        now = services.clock()
     }
+
+    fun recheckPhone() {
+        checks = services.phone.checks()
+    }
+
+    fun openPage(context: Context, check: Check) = services.phone.open(context, check)
 
     fun sort() {
         val ready = model.value as? ModelState.Ready ?: return
@@ -245,6 +288,108 @@ class MainViewModel(private val services: Services) : ViewModel() {
         canUndo = null
     }
 
+    // Reminders
+
+    /** From tapping a reminder. */
+    fun open(id: String) {
+        if (id == Reminders.TEST) {
+            screen = Screen.CHECKS
+            return
+        }
+        screen = Screen.TODAY
+        editing = id.takeIf { data.value.saved.any { it.id == id } }
+    }
+
+    fun remindBefore(minutes: Int) = store.update { it.copy(reminderSettings = it.reminderSettings.copy(minutesBefore = minutes)) }
+
+    fun remindAt(time: ClockTime) =
+        store.update { it.copy(reminderSettings = it.reminderSettings.copy(dayHour = time.hour, dayMinute = time.minute)) }
+
+    fun sendTestReminder() = services.alarms.sendTest()
+
+    /** What the edit box says about the item as it is right now, before saving. */
+    fun reminderFor(item: Item): String {
+        val next = with(data.value) { Reminders.next(item, reminderSettings, reminders.sent, now) }
+        return when {
+            item.done -> "No reminder, because it's done."
+            item.hasWhen && item.time?.sure == false -> "Pick am or pm, then I can remind you on time."
+            next != null -> "Next reminder: ${WhenText.date(next.at.toLocalDate(), today)} ${WhenText.time(ClockTime(next.at.hour, next.at.minute, true))}"
+            item.date == null -> "Add a date and I'll remind you."
+            else -> "No more reminders for this one."
+        }
+    }
+
+    /** Someone said am or pm right after a dump. It's part of the same dump, so Undo still works. */
+    fun fixTime(id: String, pm: Boolean) {
+        store.update { old -> old.copy(saved = old.saved.map { if (it.id == id) it.sure(pm) else it }) }
+        lastDump = lastDump?.let { dump ->
+            dump.copy(changes = dump.changes.map { change -> change.copy(after = change.after?.let { if (it.id == id) it.sure(pm) else it }) })
+        }
+    }
+
+    // Backup
+
+    fun saveBackup(file: Uri) = viewModelScope.launch {
+        backup = try {
+            val text = Backup.write(data.value, System.currentTimeMillis())
+            withContext(Dispatchers.IO) {
+                services.context.contentResolver.openOutputStream(file, "wt")!!.use { it.write(text.toByteArray()) }
+                // Read it back, because a backup that doesn't load is worse than none.
+                Backup.read(readText(file), services.dayFirst)
+            }
+            BackupStep.Said("Saved! Your backup has ${count(data.value.saved.size, "thing")} in it.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            noteError("Saving a backup failed: ${e.describe()}")
+            BackupStep.Problem("The backup didn't save. Try a different folder.")
+        }
+    }
+
+    /** Only looks. [loadBackup] is what replaces things. */
+    fun checkBackup(file: Uri) = viewModelScope.launch {
+        backup = try {
+            BackupStep.Ready(withContext(Dispatchers.IO) { Backup.read(readText(file), services.dayFirst) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BadBackupException) {
+            BackupStep.Problem("${e.message} Nothing was changed.")
+        } catch (e: Exception) {
+            noteError("Reading a backup failed: ${e.describe()}")
+            BackupStep.Problem("I couldn't open that file. Nothing was changed.")
+        }
+    }
+
+    fun loadBackup(file: BackupFile) {
+        beforeBackup = data.value
+        replaceEverything(file.data)
+        backup = BackupStep.Said("Loaded! You now have ${count(file.data.saved.size, "thing")}.")
+    }
+
+    fun undoBackup() {
+        replaceEverything(beforeBackup ?: return)
+        beforeBackup = null
+        backup = BackupStep.Said("Your old things are back.")
+    }
+
+    private fun replaceEverything(with: AppData) {
+        cancel()
+        stopMakingLists()
+        forgetUndo()
+        lastDump = null
+        editing = null
+        store.update { it.copy(draft = with.draft, saved = with.saved, originals = with.originals, reminderSettings = with.reminderSettings) }
+        draft = with.draft
+        store.writeNow()
+        makeLists()
+    }
+
+    private fun readText(file: Uri): String {
+        val bytes = services.context.contentResolver.openInputStream(file)!!.use { it.readNBytes(Backup.MAX_BYTES + 1) }
+        if (bytes.size > Backup.MAX_BYTES) throw BadBackupException("That file is much too big to be a Brain Dump backup.")
+        return bytes.decodeToString()
+    }
+
     // Saved lists
 
     fun toggleDone(id: String) = changeSaved { saved -> saved.map { if (it.id == id) it.ticked(today) else it } }
@@ -378,6 +523,9 @@ class MainViewModel(private val services: Services) : ViewModel() {
         store.update { it.copy(debug = it.debug.copy(lastError = message)) }
     }
 }
+
+/** "1 thing", "2 things" */
+fun count(number: Int, what: String) = "$number $what${if (number == 1) "" else "s"}"
 
 private const val UNDO_MILLIS = 8_000L
 

@@ -54,6 +54,7 @@ fun DumpScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier) 
         modifier.fillMaxSize().imePadding().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        ReminderWarning(vm)
         TextField(
             value = vm.draft,
             onValueChange = vm::type,
@@ -116,6 +117,11 @@ private fun LastDumpCard(vm: MainViewModel, data: AppData, dump: LastDump) {
                         },
                         fontSize = 17.sp, lineHeight = 23.sp,
                     )
+                    if (change.after?.time?.sure == false && change.kind != ChangeKind.REMOVED) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet("Is that am or pm?", Modifier.weight(1f))
+                        TextButton({ vm.fixTime(item.id, pm = false) }) { Text("am", fontSize = 17.sp) }
+                        TextButton({ vm.fixTime(item.id, pm = true) }) { Text("pm", fontSize = 17.sp) }
+                    }
                 }
                 if (dump.skipped.isNotEmpty()) Quiet("I didn't save these bits:")
                 for (phrase in dump.skipped) {
