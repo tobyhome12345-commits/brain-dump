@@ -253,7 +253,12 @@ class MainViewModel(private val services: Services) : ViewModel() {
 
     fun edit(item: Item) {
         if (item.text.isBlank()) return
-        changeSaved { saved -> saved.map { if (it.id == item.id) item.copy(text = item.text.trim(), list = item.list?.trim()?.ifEmpty { null }) else it } }
+        changeSaved { saved ->
+            // Typing "health" means the "Health" list that's already there.
+            val typed = item.list?.trim()?.ifEmpty { null }
+            val list = saved.firstNotNullOfOrNull { other -> other.list?.takeIf { it.equals(typed, ignoreCase = true) } } ?: typed
+            saved.map { if (it.id == item.id) item.copy(text = item.text.trim(), list = list) else it }
+        }
         if (item.list.isNullOrBlank()) makeLists()
     }
 
