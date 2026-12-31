@@ -111,10 +111,13 @@ def set_clock(when):
 
 
 def closed_and_asleep():
-    due = in_minutes(8)
+    due = in_minutes(5)
     start_with(item("Asleep test", due), item("Tomorrow test", due + dt.timedelta(days=1)))
     # Android normally won't sleep deeply when an alarm is less than an hour away. This makes it, which is harder than real life.
     sh("cmd device_config put device_idle min_time_to_alarm 1000")
+    # It also leaves deep sleep at a random moment 2 to 15 minutes before a setAlarmClock alarm. Make that 10 to 20 seconds.
+    sh("cmd device_config put alarm_manager min_device_idle_fuzz 10000")
+    sh("cmd device_config put alarm_manager max_device_idle_fuzz 20000")
     sh("dumpsys battery unplug")
     sh("input keyevent 223")
     sh(f"am set-standby-bucket {APP} rare")
@@ -122,7 +125,7 @@ def closed_and_asleep():
     print("  " + sh("dumpsys deviceidle force-idle").strip(), "| bucket", sh(f"am get-standby-bucket {APP}").strip())
     deep = sh("dumpsys deviceidle get deep").strip()
     assert deep == "IDLE" and not pid(), f"not asleep: {deep}, app {pid()}"
-    # Android leaves deep sleep by itself shortly before a setAlarmClock alarm, so it's ready. Note when, and that nothing else woke up.
+    # Note when it wakes, and that nothing else woke up.
     began = device_now()
     while (due - device_now()).total_seconds() > 5 and sh("dumpsys deviceidle get deep").strip() == "IDLE":
         time.sleep(3)
