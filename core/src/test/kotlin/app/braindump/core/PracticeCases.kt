@@ -63,6 +63,7 @@ val PRACTICE = MUST_PASS + listOf(
     case("repeats", saved(), "change bed sheets every 2 weeks, tidy desk", "R|Change bed sheets|-*2week|-", "T|Tidy desk|-|-"),
     case("repeats", saved(), "judo every mon and thurs 6pm", "R|Judo|1*mon,thu|18:00"),
     case("two days", saved(), "water plants on thursday and saturday", "R|Water plants|1|-", "R|Water plants|3|-"),
+    case("similar items", saved("R|Flu jab|2|-", "R|Flu jab for Dad|5|-"), "dads flu jab is at 2:15pm", "1=", "2>R|Flu jab for Dad|5|14:15"),
 ) + listPractice()
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =
@@ -80,4 +81,5 @@ private fun listPractice() = listOf(
     lists(saved("T|Guitar practice|-|-", "T|Learn new guitar song|-|-", "T|Hand in school trip form|-|-"), null, "Guitar practice + Learn new guitar song ; Hand in school trip form"),
     lists(saved("I|Haunted lift game|-|-", "I|Game where the floor is lava|-|-", "T|Call Grandad|-|-"), null, "Haunted lift game + Game where the floor is lava ; Call Grandad"),
     lists(saved("R|Church bbq|4|-", "T|Practise bible reading for church|-|-", "T|Fix bike|-|-"), null, "Church bbq + Practise bible reading for church ; Fix bike"),
+    lists(saved("T|French vocab|-|-", "T|History essay|-|-", "T|Empty dishwasher|-|-"), null, "French vocab + History essay ; Empty dishwasher"),
 )

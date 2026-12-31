@@ -149,6 +149,11 @@ private class Applier(
 
     /** The AI and the code must both think it's the same saved item, or nothing is touched. */
     private fun agreed(says: String, picked: Item, meant: Matcher.Meant.Clear): Item {
+        // "dads flu jab" names all of "Flu jab for Dad". A small model may still pick plain "Flu jab", which fits less well.
+        fun wordsOf(item: Item) = Matcher.naming(item.text)
+        fun covers(all: List<String>, some: List<String>) = some.isNotEmpty() && some.all { word -> all.any { Matcher.sameWord(it, word) } }
+        val exact = covers(Matcher.naming(says).toList(), wordsOf(meant.item).toList()) && covers(wordsOf(meant.item).toList(), wordsOf(picked).toList())
+        if (exact && wordsOf(meant.item).size > wordsOf(picked).size) return meant.item
         // "make it 7" names nothing, so there is nothing to disagree about: "it" is whatever was dumped last.
         if (meant.item.id != picked.id && Matcher.naming(says).isNotEmpty()) bad("\"$says\" is not about \"${picked.text}\"")
         return meant.item
@@ -173,6 +178,8 @@ private class Applier(
         val fromAi = if (picked.isBlank()) FoundWhen(rest = "") else parser.find(picked, onlyWhenWords = true)
         val fromPhrase = parser.find(action.says)
         if (fromAi.isEmpty) return fromPhrase
+        // The AI sometimes drops the "every", and then "mon and thurs" looks like one Monday.
+        if (fromPhrase.repeat != null && fromAi.repeat == null) return fromPhrase.copy(time = fromPhrase.time ?: fromAi.time)
         return fromAi.copy(
             // The AI sometimes drops a word: "5 days" instead of "in 5 days".
             date = fromAi.date ?: fromPhrase.date,

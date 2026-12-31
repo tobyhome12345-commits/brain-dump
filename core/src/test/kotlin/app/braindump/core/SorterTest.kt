@@ -139,6 +139,21 @@ class SorterTest {
     }
 
     @Test
+    fun `the item named most exactly wins over a plainer one the AI picked`() {
+        val mine = Item("Flu jab", id = "a", date = today.plusDays(2), changedAt = 1)
+        val dads = Item("Flu jab for Dad", id = "b", date = today.plusDays(5), changedAt = 1)
+        val number = Matcher.candidates("dads flu jab is at 2:15pm", listOf(mine, dads)).indexOf(mine) + 1
+        val items = sort("dads flu jab is at 2:15pm", listOf(mine, dads), reply(update(number, "dads flu jab is at 2:15pm", "Flu jab", "2:15pm"))).items
+        assertEquals(listOf("Flu jab|Fri 15 Jan", "Flu jab for Dad|Mon 18 Jan 2:15 pm"), show(items))
+    }
+
+    @Test
+    fun `a repeat survives the AI leaving out the word every`() {
+        val note = "judo every mon and thurs 6pm"
+        assertEquals(listOf("Judo|Tomorrow 6:00 pm, every Monday and Thursday"), show(sort(note, emptyList(), reply(add(note, "Judo", time = "mon thurs 6pm"))).items))
+    }
+
+    @Test
     fun `moving something that repeats moves all of them`() {
         val club = Item("Drama club", id = "c", date = today.plusDays(2), repeat = Repeat(Every.WEEK, days = setOf(5)), changedAt = 1)
         assertEquals(
@@ -269,9 +284,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(64, PRACTICE.size)
+        assertEquals(66, PRACTICE.size)
         assertEquals(32, SECRET.size)
-        assertEquals(96, (PRACTICE + SECRET).map { it.name }.distinct().size)
+        assertEquals(98, (PRACTICE + SECRET).map { it.name }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

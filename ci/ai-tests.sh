@@ -14,11 +14,21 @@ copy=$(mktemp -d); trap 'rm -rf "$copy"' EXIT
 cp -r core/build/classes "$copy/classes"
 classpath=$(sed "s#$PWD/core/build/classes#$copy/classes#g" core/build/test-classpath.txt)
 rm -f "$results" "$results".*
+run() { "$java" -cp "$classpath" app.braindump.core.RealModelRunKt "$model" "$@"; }
+# The first load writes a cache file next to the model. Several at once would spoil it for each other, so one goes first.
+if ! ls "$model"_*.xnnpack_cache > /dev/null 2>&1; then
+  run "$suite" 0 1 "$results.warmup" "no test has this name" > "$results.log.warmup" 2>&1
+fi
+pids=()
 for ((w = 0; w < workers; w++)); do
-  AI_THREADS=${AI_THREADS:-$(($(nproc) / workers))} "$java" -cp "$classpath" \
-    app.braindump.core.RealModelRunKt "$model" "$suite" $(((${part%/*} - 1) * workers + w)) $((${part#*/} * workers)) "$results.$w" ${only:+"$only"} > "$results.log.$w" 2>&1 &
+  AI_THREADS=${AI_THREADS:-$(($(nproc) / workers))} run "$suite" $(((${part%/*} - 1) * workers + w)) $((${part#*/} * workers)) \
+    "$results.$w" ${only:+"$only"} > "$results.log.$w" 2>&1 &
+  pids+=($!)
 done
-wait
+broken=0
+for pid in "${pids[@]}"; do wait "$pid" || broken=$((broken + 1)); done
 cat "$results".[0-9]* > "$results"
 passed=$(grep -cP '^\d\d\tPASS' "$results" || true); ran=$(grep -cP '^\d\d\t' "$results" || true); harmed=$(grep -cP '^\d\d\t.*HARMED' "$results" || true)
 echo "SCORE $suite: $passed of $ran passed, $harmed changed or removed the wrong saved item"
+# A crashed worker would quietly leave tests out of the score.
+if ((broken > 0)); then echo "BROKEN: $broken of $workers workers crashed, so some tests did not run"; tail -n 15 "$results".log.*; exit 1; fi
