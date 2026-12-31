@@ -211,7 +211,7 @@ object Matcher {
         }
         if (pieces.sumOf { it.times.mapNotNull { time -> time.date }.distinct().size } < 2 || pieces.any { it.times.isEmpty() }) return listOf(add)
         // "Research plants for project in 3 weeks" is also a name for just "Research plants".
-        val known = names.flatMap { name -> listOf(name) + link.findAll(name).map { name.substring(0, it.range.first) } }.map { parser.find(it).rest }
+        val known = names.flatMap { name -> listOf(name) + link.findAll(name).map { name.substring(0, it.range.first) } }.map { withoutLeadIn(parser.find(it).rest) }
         return pieces.flatMap { piece ->
             val own = naming(piece.words)
             val name = known.find { name -> naming(name).let { it.size == own.size && it.all { w -> own.any { o -> sameWord(w, o) } } } }

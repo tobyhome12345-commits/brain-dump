@@ -167,6 +167,7 @@ class SorterTest {
         assertEquals(listOf("Dentist|Tomorrow") + both, show(sort(note, listOf(dentist), reply(update(1, note, "Research plants", "today"))).items))
 
         fun words(text: String) = lines(text, add(text))
+        assertEquals(listOf("Research about the plants|Today", "Project due|Wed 3 Feb"), words(note))
         assertEquals(listOf("Finish my essay|Tonight", "Essay due|Fri 15 Jan"), words("finish my essay tonight, its due friday"))
         assertEquals(listOf("Buy a card|Today", "Mums birthday|Sat 16 Jan"), words("buy a card today for mums birthday on saturday"))
         // Nothing gets lost off the end.
