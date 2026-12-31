@@ -54,4 +54,30 @@ val PRACTICE = MUST_PASS + listOf(
     // Used to be secret. They failed, were opened to find out why, and were replaced by new secret tests.
     case("new and update", saved("R|Boiler man|1|9:00?"), "boiler man coming friday now and need to move the car", "1>R|Boiler man ~ Boiler man coming|2|9:00?", "T|Move the car|-|-"),
     case("changing", saved("T|Buy eggs|-|-"), "make that 12 eggs", "1>T|Buy 12 eggs|-|-"),
+    // Repeats and two days
+    case("two items", saved("R|Dentist|0|-"), "Wait no dentist and optomatrist are tomorrow 8pm", "1>R|Dentist|1|20:00", "R|Optomatrist|1|20:00"),
+    case("repeats", saved(), "swimming every friday at 5pm", "R|Swimming|2*fri|17:00"),
+    case("repeats", saved("T|Buy fish food|-|-"), "feed fish every day", "1=", "R|Feed fish|-*day|-"),
+    case("repeats", saved("R|Guitar lesson|1|16:00"), "guitar lesson is every tuesday now", "1>R|Guitar lesson|6*tue|16:00"),
+    case("repeats", saved(), "nans birthday is 4th march every year", "R|Nans birthday|50*year|-"),
+    case("repeats", saved(), "change bed sheets every 2 weeks, tidy desk", "R|Change bed sheets|-*2week|-", "T|Tidy desk|-|-"),
+    case("repeats", saved(), "judo every mon and thurs 6pm", "R|Judo|1*mon,thu|18:00"),
+    case("two days", saved(), "water plants on thursday and saturday", "R|Water plants|1|-", "R|Water plants|3|-"),
+) + LIST_PRACTICE
+
+private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =
+    AiCase(dump ?: saved.joinToString { it.split("|")[1] }, "lists", saved, listOfNotNull(dump), saved.indices.map { "${it + 1}=" } + expect, lists)
+
+val LIST_PRACTICE = listOf(
+    lists(saved("R|Dentist|1|-", "R|Doctor|5|-", "T|Feed the dog|-|-", "T|Wash the dog|-|-"), null, "Dentist + Doctor ; Feed the dog + Wash the dog"),
+    lists(saved("T|Buy milk|-|-", "T|Buy bread|-|-", "T|Maths homework|-|-", "T|Science poster|-|-"), null, "Buy milk + Buy bread ; Maths homework + Science poster"),
+    lists(saved("T|Buy eggs|-|-|Shopping", "T|Hoover stairs|-|-|Chores"), "buy cheese", "Buy cheese>Shopping", "T|Buy cheese|-|-"),
+    lists(saved("R|Dentist|1|-|Health", "T|Maths homework|-|-|School"), "physics revision by friday", "Physics revision>School", "R|Physics revision|2|-"),
+    lists(saved("R|Dentist|1|-|Health"), "idea for a comic about a space dog", "Dentist ; comic about a space dog", "I|Idea for a comic about a space dog ~ Comic about a space dog|-|-"),
+    lists(saved("T|Buy socks|-|-|Shopping"), "feed the rabbit", "Buy socks ; Feed the rabbit", "T|Feed the rabbit|-|-"),
+    lists(saved("T|Finish Minecraft castle|-|-", "T|Unlock new Mario Kart track|-|-", "T|Buy socks|-|-"), null, "Finish Minecraft castle + Unlock new Mario Kart track ; Buy socks"),
+    lists(saved("R|Nans birthday|50*year|-|Birthdays", "T|Buy stamps|-|-|Shopping"), "leos birthday is 3rd march", "Leos birthday>Birthdays", "R|Leos birthday|49|-"),
+    lists(saved("T|Guitar practice|-|-", "T|Learn new guitar song|-|-", "T|Hand in school trip form|-|-"), null, "Guitar practice + Learn new guitar song ; Hand in school trip form"),
+    lists(saved("I|Haunted lift game|-|-", "I|Game where the floor is lava|-|-", "T|Call Grandad|-|-"), null, "Haunted lift game + Game where the floor is lava ; Call Grandad"),
+    lists(saved("R|Church bbq|4|-", "T|Practise bible reading for church|-|-", "T|Fix bike|-|-"), null, "Church bbq + Practise bible reading for church ; Fix bike"),
 )

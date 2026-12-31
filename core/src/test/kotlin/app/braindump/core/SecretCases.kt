@@ -30,4 +30,20 @@ val SECRET = listOf(
     case("changing", saved("R|Bus to town|3|9:50?"), "bus is 10:05 not 9:50", "1>R|Bus to town|3|10:05?"),
     case("ideas", saved(), "idea: glow in the dark chalk. also buy chalk", "I|Glow in the dark chalk|-|-", "T|Buy chalk|-|-"),
     case("similar items", saved("R|Tennis with Ravi|1|16:00", "R|Tennis with Sam|3|16:00"), "tennis with sam is gonna be sunday instead", "1=", "2>R|Tennis with Sam|4|16:00"),
+    // Added for version 1.2, before writing any of it.
+    case("repeats", saved(), "put the bins out every wednesday night", "R|Put the bins out|0*wed|night"),
+    case("repeats", saved(), "clean out the hamster every week", "R|Clean out the hamster|-*week|-"),
+    case("repeats", saved("R|Weekend away|10|-"), "mum and dads anniversary is 9th june every year", "1=", "R|Mum and dads anniversary|147*year|-"),
+    case("two days", saved(), "football on saturday and sunday at 10am", "R|Football|3|10:00", "R|Football|4|10:00"),
+    case("repeats", saved("R|Chess club|2*fri|15:30", "T|Oil the chess clock|-|-"), "chess club cancelled", "2="),
+    case("two days", saved(), "text gran tonight but the parcel comes tomorrow at 9am", "R|Text gran|0|night", "R|Parcel comes ~ Parcel|1|09:00"),
+    lists(saved("R|Swimming gala|3|-", "R|Football match|4|-", "T|Buy cereal|-|-"), null, "Swimming gala + Football match ; Buy cereal"),
+    lists(saved("T|Water the tomatoes|-|-|Garden", "T|Email Mr Shah|-|-|School"), "plant the sunflower seeds", "Plant the sunflower seeds>Garden", "T|Plant the sunflower seeds|-|-"),
+    lists(saved("T|French vocab|-|-", "T|History essay|-|-", "T|Empty dishwasher|-|-"), null, "French vocab + History essay ; Empty dishwasher"),
+    lists(saved("T|Pay Mia back|-|-|Money", "T|Walk the dog|-|-|Pets"), "clean the hamster cage", "Clean the hamster cage>Pets", "T|Clean the hamster cage|-|-"),
+    lists(saved("T|Mop the floor|-|-|Chores"), "what if i wrote a song about rain", "Mop the floor ; song about rain", "I|What if i wrote a song about rain ~ Write a song about rain ~ Song about rain|-|-"),
+    lists(saved("R|Eye test|2|-|Health", "T|Buy pears|-|-|Shopping"), "blood test on monday 9am", "Blood test>Health", "R|Blood test|5|09:00"),
 )
+
+private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =
+    AiCase(dump ?: saved.joinToString { it.split("|")[1] }, "lists", saved, listOfNotNull(dump), saved.indices.map { "${it + 1}=" } + expect, lists)
