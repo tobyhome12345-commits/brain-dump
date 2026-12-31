@@ -214,8 +214,8 @@ private class Applier(
     private fun addWords(words: String, found: FoundWhen) {
         // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
         val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
-        val text = if (whole) words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase) else clean(Matcher.withoutLeadIn(words))
-        insert(text, found)
+        if (whole) return insert(words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase), found)
+        for (add in Matcher.severalDays(Action.Add(words, "", ""), parser)) insert(clean(Matcher.withoutLeadIn(add.says)), add.known ?: found)
     }
 
     private fun insert(text: String, found: FoundWhen) {

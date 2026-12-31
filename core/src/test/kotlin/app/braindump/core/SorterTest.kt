@@ -128,6 +128,9 @@ class SorterTest {
         assertEquals(expected, lines(bins, add(bins, "Take out the bins", time = "tomorrow")))
         // The AI split it itself, but quoted the whole thing twice.
         assertEquals(3, lines(bins, add(bins, "Take out the bins", time = "tomorrow and tonight"), add(bins, "Bin truck comes", time = "in 3 days at 6am")).size)
+        // The AI wrongly called it a change to something saved.
+        val dentist = Item("Dentist", id = "d", date = today.plusDays(1), changedAt = 1)
+        assertEquals(listOf("Dentist|Tomorrow") + expected, show(sort(bins, listOf(dentist), reply(update(1, bins, "Take out the bins", "in 3 days at 6am"))).items))
         val football = "football on saturday and sunday at 10am"
         assertEquals(listOf("Football|Sat 16 Jan 10:00 am", "Football|Sun 17 Jan 10:00 am"), lines(football, add(football, "Football", time = "saturday")))
         for (one in listOf("fair starts friday and ends sunday", "mum and dads party is friday", "wash the car and hoover it on friday", "party not friday but saturday")) {
