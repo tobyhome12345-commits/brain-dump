@@ -91,6 +91,14 @@ object ReplyReader {
     private fun joined(actions: List<Action>): List<Action> = buildList {
         for (next in actions) {
             val last = lastOrNull()
+            // "No dentist tomorrow" then "its now Friday 4pm": the second names nothing, so it's about the one before it.
+            if (last != null && next !is Action.Remove && Matcher.naming(next.says).isEmpty() && (next.savedItem == null || last.savedItem?.id != next.savedItem?.id)) {
+                removeAt(lastIndex)
+                val says = "${last.says}, ${next.says}"
+                val item = last.savedItem
+                add(if (item == null) Action.Add(says, (last as Action.Add).text, "") else Action.Update(says, item, "", ""))
+                continue
+            }
             val sameItem = last != null && last.savedItem != null && last.savedItem?.id == next.savedItem?.id
             if (!sameItem || (last is Action.Remove && next is Action.Remove)) {
                 add(next)

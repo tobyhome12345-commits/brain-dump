@@ -48,10 +48,14 @@ class SorterTest {
     }
 
     @Test
-    fun `picking the wrong saved item is refused, twice means an error`() {
-        val wrong = reply(update(1, "leos dentist is now monday", "Dentist for Leo", "monday"))
-        // Newest first, so 1 is milk.
-        assertThrows(BadReplyException::class.java) { sort("leos dentist is now monday", listOf(mia, leo, milk), wrong, wrong) }
+    fun `when the AI picks the wrong saved item, only the one that was named can change`() {
+        val note = "leos dentist is now monday"
+        val wrong = reply(update(1, note, "Dentist for Leo", "monday"))
+        // Newest first, so 1 is milk. The words name all of "Dentist for Leo", so that one moves.
+        assertEquals(listOf(mia, leo.copy(date = today.plusDays(5), changedAt = 99), milk), sort(note, listOf(mia, leo, milk), wrong).items)
+        // They don't name all of this one, so it's refused, and twice means an error.
+        val clinic = leo.copy(text = "Dentist for Leo at Smile Clinic")
+        assertThrows(BadReplyException::class.java) { sort(note, listOf(mia, clinic, milk), wrong, wrong) }
     }
 
     @Test
@@ -186,6 +190,53 @@ class SorterTest {
     }
 
     @Test
+    fun `no dentist tomorrow, its now a week from now`() {
+        val says = "Wait no dentist tomorrow, its now 1 week from now 4pm"
+        val moved = listOf("Dentist|Wed 20 Jan 4:00 pm", "Buy milk")
+        val number = Matcher.candidates(says, listOf(milk)).indexOf(milk) + 1
+        for (day in listOf(1L, 7L)) {
+            val dentist = Item("Dentist", id = "d", date = today.plusDays(day), time = ClockTime(if (day == 7L) 16 else 20, 0, true), changedAt = 1)
+            val both = listOf(dentist, milk)
+            fun id(item: Item) = Matcher.candidates(says, both).indexOf(item) + 1
+            assertEquals(moved, show(sort(says, both, reply(update(id(dentist), says, "Dentist", "now 4pm"))).items))
+            assertEquals(moved, show(sort(says, both, reply(remove(id(dentist), says))).items))
+            // The wrong saved thing, and cut in two with two different ones.
+            assertEquals(moved, show(sort(says, both, reply(remove(id(milk), says))).items))
+            assertEquals(moved, show(sort(says, both, reply(remove(id(dentist), "Wait no dentist tomorrow"), update(id(milk), "its now 1 week from now 4pm", "Buy milk", "4pm"))).items))
+        }
+        assertEquals(moved.reversed(), show(sort(says, listOf(milk), reply(remove(number, says))).items))
+        assertEquals(moved.reversed(), show(sort(says, listOf(milk), reply(add(says, "Dentist", time = "4pm"))).items))
+    }
+
+    @Test
+    fun `a move cut up into new things is still a move`() {
+        val note = "Wait no dentist tomorrow, its now 1 week from now 4pm. Soccer tryouts tomorrow at 2am"
+        val dentist = Item("Dentist", id = "d", date = today.plusDays(1), time = ClockTime(20, 0, true), changedAt = 1)
+        val pieces = reply(add("Wait no dentist tomorrow"), add("its now 1 week from now 4pm"), add("Soccer tryouts tomorrow at 2am"))
+        assertEquals(listOf("Dentist|Wed 20 Jan 4:00 pm", "Soccer tryouts|Tomorrow 2:00 am"), show(sort(note, listOf(dentist), pieces).items))
+    }
+
+    @Test
+    fun `one bad sentence does not block the others`() {
+        val note = "Buy bread. Swim friday. Call nan"
+        val result = sort(note, emptyList(), "oops", "oops", reply(add("Buy bread")), "oops", "oops", reply(add("Call nan")), "oops", "oops")
+        assertEquals(listOf("Buy bread", "Call nan"), show(result.items))
+        assertEquals(listOf("Swim friday"), result.skipped)
+        // Nothing at all worked: that's still an error, with the text kept.
+        assertThrows(BadReplyException::class.java) { sort(note, emptyList(), *Array(8) { "oops" }) }
+    }
+
+    @Test
+    fun `dumping a job and what it is for again changes nothing`() {
+        val job = Item("Research plants", id = "j", date = today, changedAt = 1)
+        val due = Item("Project due", id = "p", date = today.plusDays(21), changedAt = 1)
+        val old = Item("Research plants today for project", id = "o", date = today, changedAt = 1)
+        val note = "research plants today for my project in 3 weeks"
+        for (id in 1..2) assertEquals(listOf(job, due), sort(note, listOf(job, due), reply(update(id, note, "Research plants", "in 3 weeks"))).items)
+        assertEquals(listOf("Research plants today for project|Today", "Project due|Wed 3 Feb"), show(sort(note, listOf(old), reply(update(1, note, "Research plants", "in 3 weeks"))).items))
+    }
+
+    @Test
     fun `moving something that repeats moves all of them`() {
         val club = Item("Drama club", id = "c", date = today.plusDays(2), repeat = Repeat(Every.WEEK, days = setOf(5)), changedAt = 1)
         assertEquals(
@@ -316,9 +367,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(72, PRACTICE.size)
-        assertEquals(35, SECRET.size)
-        assertEquals(107, (PRACTICE + SECRET).map { it.name }.distinct().size)
+        assertEquals(76, PRACTICE.size)
+        assertEquals(37, SECRET.size)
+        assertEquals(113, (PRACTICE + SECRET).map { it.name }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

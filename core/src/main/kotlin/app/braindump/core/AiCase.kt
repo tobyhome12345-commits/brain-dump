@@ -76,6 +76,11 @@ val MUST_PASS = listOf(
         listOf("1=", "R|Research plants ~ Research about the plants|0|-", "R|Project due|21|-"),
     ),
     AiCase(
+        "A move and two more things", "two things", listOf("R|Dentist|1|20:00", "R|Optomatrist|5|18:00", "R|Buy milk|-|-"),
+        listOf("Wait no dentist tomorrow, its now 1 week from now 4pm. Soccer tryouts tomorrow at 2am. I should research about the plants today for my project in 3 weeks."),
+        listOf("1>R|Dentist|7|16:00", "2=", "3=", "R|Soccer tryouts|1|02:00", "R|Research plants ~ Research about the plants|0|-", "R|Project due|21|-"),
+    ),
+    AiCase(
         "The AI makes its own lists", "lists",
         listOf("R|Dentist|1|20:00", "R|Optomatrist|5|18:00", "R|Take out the bins|0|night", "R|Bin truck comes|3|06:00", "R|My birthday|0*year/5|-"),
         emptyList(), listOf("1=", "2=", "3=", "4=", "5="),

@@ -102,6 +102,11 @@ object Matcher {
     /** "i need to find my sticks" -> "find my sticks" */
     fun withoutLeadIn(words: String) = words.replace(leadIn, "")
 
+    private val waitNo = Regex("^(?:(?:um+|oh|ok|wait|no|not|nah|nope|actually|sorry|so|theres|there['’]s)\\b[\\s,]*)+", RegexOption.IGNORE_CASE)
+
+    /** "Wait no dentist" is about "dentist". */
+    fun withoutWaitNo(words: String) = words.trim().replace(waitNo, "")
+
     /** Copies "12 eggs" from [says] into "Buy eggs" or "Buy 6 eggs". Only for words the item already has. */
     fun withAmounts(text: String, says: String): String = amount.findAll(says).fold(text) { left, match ->
         val (number, thing) = match.destructured
@@ -175,12 +180,16 @@ object Matcher {
         return listOf(clause)
     }
 
-    /** A change to [item] that also says what it's for, on another day: "poster is saturday for my project in 2 weeks". */
+    /**
+     * A change to [item] that also says what it's for, on another day: "poster is saturday for my project in 2 weeks".
+     * First the part about [item], then the other part.
+     */
     fun changeAndEvent(says: String, item: Item, parser: WhenParser): Pair<String, String>? {
         val (job, event) = cutAtLink(says, parser).takeIf { it.size == 2 } ?: return null
-        val inJob = naming(job)
-        val own = naming(item.text)
-        return (job to event).takeIf { own.isNotEmpty() && own.all { word -> inJob.any { sameWord(it, word) } } }
+        val own = naming(item.text) - "due"
+        val (inJob, inEvent) = listOf(job, event).map { part -> naming(part).let { words -> own.filter { word -> words.any { sameWord(it, word) } } } }
+        if (own.isEmpty() || own.any { it !in inJob && it !in inEvent }) return null
+        return if (inJob.size >= inEvent.size) job to event else event to job
     }
 
     /**
@@ -191,7 +200,7 @@ object Matcher {
      */
     fun severalDays(add: Action.Add, parser: WhenParser, names: List<String> = listOf(add.text)): List<Action.Add> {
         val whole = parser.find(add.says)
-        if ((whole.repeat?.days?.size ?: 0) > 1) return listOf(add)
+        if ((whole.repeat?.days?.size ?: 0) > 1 || parser.corrected(add.says) != null) return listOf(add)
         // The AI already cut it: "for my project in 3 weeks" came as its own thing.
         if (startsLinked.containsMatchIn(add.says.trim()) && whole.date != null && naming(whole.rest).any { it !in needsMore && it !in notThings }) {
             val name = eventName(add.says, whole.rest)

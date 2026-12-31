@@ -447,18 +447,18 @@ class AppTest {
         ui.onNodeWithText("Run AI tests").performScrollTo()
         screenshot("14-debug")
         tap("Run AI tests")
-        see("9 of 9 passed")
-        ui.onNodeWithText("9 of 9 passed").performScrollTo()
+        see("10 of 10 passed")
+        ui.onNodeWithText("10 of 10 passed").performScrollTo()
         screenshot("15-ai-tests")
         ui.onNodeWithText("Copy test results").performScrollTo().performClick()
-        assertTrue("9 of 9 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertTrue("10 of 10 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
 
         ai.mood = FakeAi.Mood.BROKEN
         ai.listsBroken = true
         ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
-        see("0 of 9 passed")
-        ui.onNodeWithText("0 of 9 passed").performScrollTo()
+        see("0 of 10 passed")
+        ui.onNodeWithText("0 of 10 passed").performScrollTo()
         screenshot("16-ai-tests-failing")
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
     }
@@ -506,7 +506,8 @@ class AppTest {
         type(ramble)
         tap("Sort it")
         see("Your words are safe")
-        assertEquals(2, ai.calls)
+        // Twice for all of it, then twice for each of its two sentences.
+        assertEquals(6, ai.calls)
         assertEquals(emptyList<String>(), saved())
         screenshot("17-ai-error")
         open()

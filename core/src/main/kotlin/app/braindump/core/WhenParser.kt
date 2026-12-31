@@ -79,7 +79,16 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             }
         }
 
-        var date = first(THIS_DAY) { today } ?: first(IN_A_WHILE) { match ->
+        var date = first(THIS_DAY) { today } ?: first(FROM_NOW) { match ->
+            val amount = number(match.groupValues[2]) ?: return@first null
+            val from = match.groupValues[4].lowercase()
+            val start = when {
+                from.isEmpty() || from == "now" || from.startsWith("tod") || from == "tonight" -> today
+                from.startsWith("tom") -> today.plusDays(1)
+                else -> weekday("", from) ?: return@first null
+            }
+            Repeat.plus(start, Every.entries.first { match.groupValues[3].uppercase().startsWith(it.name) }, amount)
+        } ?: first(IN_A_WHILE) { match ->
             val amount = number(match.groupValues[2]) ?: return@first null
             val unit = match.groupValues[3].lowercase()
             when {
@@ -158,6 +167,18 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             if (found.rest == rest) return all
             rest = found.rest
         }
+    }
+
+    /**
+     * "No dentist tomorrow, its now 1 week from now": tomorrow is the old day. This reads only the new one.
+     * Null when nothing like that is said, or when the other day is about something else.
+     */
+    fun corrected(text: String): FoundWhen? {
+        val clauses = text.split(CLAUSES).filter { it.isNotBlank() }
+        val old = clauses.filter { DENIED.containsMatchIn(it) && find(it).date != null }
+        if (old.isEmpty()) return null
+        val new = find((clauses - old.toSet()).joinToString(", "))
+        return new.takeIf { it.date != null && Matcher.naming(it.rest).isEmpty() }
     }
 
     private fun usedJustBefore(used: BooleanArray, text: String, at: Int): Boolean {
@@ -288,6 +309,9 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val SHIFT_AFTER = Regex("()\\b(half an|$NUM)\\s*($UNIT)\\s+(later|earlier|back|forward|sooner)\\b", ignore)
         private val SHIFT_BEFORE = Regex("()\\b(back|forward|later|earlier)\\s+(?:by\\s+)?(half an|$NUM)\\s*($UNIT)\\b", ignore)
         private val IN_A_WHILE = Regex("()\\bin\\s+($NUM)\\s*(min(?:ute)?s?|hours?|hrs?|days?|weeks?|months?)(?:\\s+time)?\\b", ignore)
+        private val FROM_NOW = Regex("()\\b($NUM)\\s*(day|week|month|year)s?\\s+(?:from\\s+(now|today|tonight|tomorrow|tmrw|tmr|$DAY)|away|time)\\b", ignore)
+        private val CLAUSES = Regex("[,;.]\\s+|\\s+(?=(?:but|its|it['’]s|it\\s+is|instead|doing|moved)\\b)", ignore)
+        private val DENIED = Regex("\\b(?:no|not|isnt|isn['’]t|aint|ain['’]t|cant|can['’]t|cannot|wont|won['’]t)\\b", ignore)
         private val EVERY_DAYS = Regex("()\\b(?:every|each)\\s+((?:other|second|two|three|\\d)\\s+)?((?:$DAY)s?(?:(?:\\s*,\\s*|\\s*&\\s*|\\s+and\\s+)(?:$DAY)s?)*)\\b", ignore)
         private val EVERY_UNIT = Regex("()\\b(?:every|each)\\s+(?:single\\s+)?((?:other|second|two|three|four|five|six|\\d{1,2})\\s+)?(day|week|month|year|morning|afternoon|evening|night)s?\\b", ignore)
         private val YEARLY = Regex("()\\b(?:yearly|annually)\\b", ignore)

@@ -70,6 +70,10 @@ val PRACTICE = MUST_PASS + listOf(
     case("two things", saved(), "pack my bag tonight for the school trip tomorrow at 7am", "R|Pack my bag ~ Pack bag|0|night", "R|School trip|1|07:00"),
     case("two things", saved(), "start the poster on saturday for my science project due in 2 weeks and buy glue", "R|Start the poster|3|-", "R|Science project due|14|-", "T|Buy glue|-|-"),
     case("two things", saved(), "pack bag tonight for school", "R|Pack bag for school|0|night"),
+    // A new day said in other ways, and dumping the same thing twice.
+    case("moved", saved("T|Buy milk|-|-"), "Wait no dentist tomorrow, its now 1 week from now 4pm. Soccer tryouts tomorrow at 2am", "1=", "R|Dentist|7|16:00", "R|Soccer tryouts|1|02:00"),
+    case("moved", saved("R|Dentist|7|16:00", "R|Soccer tryouts|1|02:00", "R|Optomatrist|5|18:00"), "no dentist tomorrow, its 1 week from now at 4pm. Soccer tryouts tomorrow at 2am. I should research about the plants today for my project in 3 weeks", "1=", "2=", "3=", "R|Research plants ~ Research about the plants|0|-", "R|Project due|21|-"),
+    case("two things", saved("R|Research plants|0|-", "R|Project due|21|-", "R|Judo|2|17:00"), "research plants today for my project in 3 weeks", "1=", "2=", "3="),
 ) + listPractice()
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =

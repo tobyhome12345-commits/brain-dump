@@ -25,7 +25,7 @@ class Sorter(
         val covered = mutableListOf<String>()
         parts.forEachIndexed { index, part ->
             onPart(index + 1, parts.size)
-            val done = sortPart(part, items, dumpNumber, now)
+            val done = sortOrSplit(part, items, dumpNumber, now)
             items = done.items
             touched += done.changes
             covered += done.covered
@@ -42,6 +42,31 @@ class Sorter(
             covered += again.covered
         }
         return DumpResult(items, summary(saved, items, touched), LeftOut.find(note, covered))
+    }
+
+    /** If the AI can't answer for the whole part, it gets one sentence at a time, so one hard bit doesn't block the others. */
+    private suspend fun sortOrSplit(part: String, saved: List<Item>, dumpNumber: Long, now: LocalDateTime): PartDone {
+        val problem = try {
+            return sortPart(part, saved, dumpNumber, now)
+        } catch (e: BadReplyException) {
+            e
+        }
+        val sentences = part.split(SENTENCES).filter { it.isNotBlank() }
+        if (sentences.size < 2) throw problem
+        var items = saved
+        val done = sentences.mapNotNull { sentence ->
+            try {
+                sortPart(sentence.trim(), items, dumpNumber, now).also { items = it.items }
+            } catch (_: BadReplyException) {
+                null // Not covered, so the person is told about it.
+            }
+        }
+        if (done.isEmpty()) throw problem
+        return PartDone(items, done.flatMap { it.changes }, done.flatMap { it.covered })
+    }
+
+    private companion object {
+        val SENTENCES = Regex("(?<=[.!?])\\s+|\\n+")
     }
 
     private class PartDone(val items: List<Item>, val changes: List<Change>, val covered: List<String>)
@@ -160,19 +185,23 @@ private class Applier(
     /** The AI and the code must both think it's the same saved item, or nothing is touched. */
     private fun agreed(says: String, picked: Item, meant: Matcher.Meant.Clear): Item {
         // "dads flu jab" names all of "Flu jab for Dad". A small model may still pick plain "Flu jab", which fits less well.
-        fun wordsOf(item: Item) = Matcher.naming(item.text)
-        fun covers(all: List<String>, some: List<String>) = some.isNotEmpty() && some.all { word -> all.any { Matcher.sameWord(it, word) } }
         val exact = covers(Matcher.naming(says).toList(), wordsOf(meant.item).toList()) && covers(wordsOf(meant.item).toList(), wordsOf(picked).toList())
         if (exact && wordsOf(meant.item).size > wordsOf(picked).size) return meant.item
+        // The AI picked something the words don't mention at all, and they do name all of this one.
+        val picksNothing = wordsOf(picked).none { word -> Matcher.naming(says).any { Matcher.sameWord(it, word) } }
+        if (picksNothing && covers(Matcher.naming(says), wordsOf(meant.item))) return meant.item
         // "make it 7" names nothing, so there is nothing to disagree about: "it" is whatever was dumped last.
         if (meant.item.id != picked.id && Matcher.naming(says).isNotEmpty()) bad("\"$says\" is not about \"${picked.text}\"")
         return meant.item
     }
 
+    private fun wordsOf(item: Item) = Matcher.naming(item.text)
+    private fun covers(all: List<String>, some: List<String>) = some.isNotEmpty() && some.all { word -> all.any { Matcher.sameWord(it, word) } }
+
     /** "Can't do Monday, doing Friday" mentions two days. The new one is the one that isn't saved already. */
     private fun newest(found: FoundWhen, says: String, item: Item): FoundWhen {
         val dates = parser.dates(says)
-        if (found.repeat != null) return found
+        if (found.repeat != null || parser.corrected(says) != null) return found
         if (dates.size < 2 || (found.date != null && found.date != item.date)) return found
         return found.copy(date = (dates - setOfNotNull(item.date)).singleOrNull() ?: found.date)
     }
@@ -180,6 +209,7 @@ private class Applier(
     /** The AI picks out the words. Code reads them, and looks at the whole phrase for anything the AI missed. */
     private fun whenIn(action: Action): FoundWhen {
         (action as? Action.Add)?.known?.let { return it }
+        parser.corrected(action.says)?.let { return it }
         val picked = when (action) {
             is Action.Add -> action.whenWords
             is Action.Update -> action.whenWords
@@ -207,6 +237,10 @@ private class Applier(
         if (Matcher.naming(text).isEmpty()) bad("\"${action.text}\" does not make sense by itself")
         val clear = (meant as? Matcher.Meant.Clear)?.item
         if (clear != null && Matcher.saysChanged(action.says) && !found.isEmpty) {
+            // The words name all of the saved thing and give it a new time, so it can only be a move.
+            if (covers(Matcher.naming(action.says), wordsOf(clear)) && !Matcher.saysCancelled(action.says)) {
+                return update(clear, "", newest(found, action.says, clear), action.says)
+            }
             bad("\"${action.says}\" changes the saved thing \"${clear.text}\", so it must be an UPDATE")
         }
         if (clear != null && Matcher.saysCancelled(action.says)) {
@@ -229,6 +263,11 @@ private class Applier(
 
     /** It isn't clear which saved item was meant, so nothing is changed and the person's own words are kept. */
     private fun addWords(words: String, found: FoundWhen, name: String = "") {
+        if (parser.corrected(words) != null) {
+            // "Wait no dentist tomorrow, its now Friday", with no dentist saved: that's a dentist on Friday.
+            val thing = parser.find(Matcher.withoutWaitNo(words).substringBefore(',')).rest
+            if (Matcher.naming(thing).isNotEmpty()) return insert(clean(thing), found)
+        }
         // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
         val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
         if (whole) return insert(words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase), found)

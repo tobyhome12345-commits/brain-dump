@@ -43,6 +43,14 @@ class WhenParserTest {
     }
 
     @Test
+    fun `reads how far away a day is`() {
+        for ((text, date) in mapOf(
+            "dentist 1 week from now 4pm" to today.plusDays(7), "dentist a week from today" to today.plusDays(7), "trip is 2 weeks away" to today.plusDays(14),
+            "sale a week from friday" to LocalDate.of(2027, 1, 22), "exam 3 days from now" to today.plusDays(3), "camp 2 months from now" to today.plusMonths(2),
+        )) assertEquals(text, date, found(text).date)
+    }
+
+    @Test
     fun `reads things that repeat`() {
         fun full(text: String) = found(text).let { f ->
             WhenText.full(Item("x", date = f.date, time = f.time, part = f.part, lead = f.lead, repeat = f.repeat), today) + " [${f.rest}]"
