@@ -154,6 +154,30 @@ class SorterTest {
     }
 
     @Test
+    fun `a job now for something later is two things`() {
+        fun lines(note: String, vararg actions: String) = show(sort(note, emptyList(), reply(*actions)).items)
+        val note = "I should research about the plants today for my project in 3 weeks"
+        val both = listOf("Research plants|Today", "Project due|Wed 3 Feb")
+        // However the AI cuts it up, it ends the same.
+        assertEquals(both, lines(note, add(note, "Research plants for project in 3 weeks")))
+        assertEquals(both, lines(note, add(note, "Research plants today for my project in 3 weeks", time = "today")))
+        assertEquals(both, lines(note, add(note, "Research plants", time = "today"), add(note, "Project", time = "in 3 weeks")))
+        assertEquals(both, lines(note, add("I should research about the plants today", "Research plants", time = "today"), add("for my project in 3 weeks", "Project", time = "in 3 weeks")))
+        val dentist = Item("Dentist", id = "d", date = today.plusDays(1), changedAt = 1)
+        assertEquals(listOf("Dentist|Tomorrow") + both, show(sort(note, listOf(dentist), reply(update(1, note, "Research plants", "today"))).items))
+
+        fun words(text: String) = lines(text, add(text))
+        assertEquals(listOf("Finish my essay|Tonight", "Essay due|Fri 15 Jan"), words("finish my essay tonight, its due friday"))
+        assertEquals(listOf("Buy a card|Today", "Mums birthday|Sat 16 Jan"), words("buy a card today for mums birthday on saturday"))
+        // Nothing gets lost off the end.
+        assertEquals(listOf("Revise|Today", "Maths test|Fri 15 Jan", "Buy glue"), words("revise today for the maths test on friday and buy glue"))
+        // These are one thing.
+        for (one in listOf("pack bag tonight for school tomorrow", "buy milk for mum tomorrow", "revise for the maths test on friday", "swim every friday for the next 5 weeks", "book the hall for saturday")) {
+            assertEquals(one, 1, words(one).size)
+        }
+    }
+
+    @Test
     fun `moving something that repeats moves all of them`() {
         val club = Item("Drama club", id = "c", date = today.plusDays(2), repeat = Repeat(Every.WEEK, days = setOf(5)), changedAt = 1)
         assertEquals(
@@ -284,9 +308,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(66, PRACTICE.size)
-        assertEquals(32, SECRET.size)
-        assertEquals(98, (PRACTICE + SECRET).map { it.name }.distinct().size)
+        assertEquals(72, PRACTICE.size)
+        assertEquals(35, SECRET.size)
+        assertEquals(107, (PRACTICE + SECRET).map { it.name }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

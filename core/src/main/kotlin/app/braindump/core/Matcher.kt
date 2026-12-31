@@ -129,33 +129,97 @@ object Matcher {
     /** Words that need a "what": "starts Friday and ends Sunday" is one thing. */
     private val needsMore = "start starts end ends finish finishes begin begins leave leaves back return returns arrive arrives open opens close closes".split(" ").toSet()
 
+    /** "Research plants today FOR my project in 3 weeks" */
+    private const val LINK = "(?:for|because|cos|coz|cuz|bc|since|before|as)"
+    private const val IT = "(?:its|it['’]s|it\\s+is|which\\s+is|thats|that['’]s|that\\s+is)"
+    private val link = Regex("\\s+$LINK\\s+|\\s+(?=$IT\\s+due\\b)", RegexOption.IGNORE_CASE)
+    private val startsLinked = Regex("^$LINK\\s+", RegexOption.IGNORE_CASE)
+    private val eventLeadIn = Regex(
+        "^(?:(?:(?:i|we)\\s+(?:have|got|have\\s+got)|(?:ive|i['’]ve|weve|we['’]ve)\\s+got|im|i['’]m|i\\s+am|were|we['’]re|theres|there['’]s|there\\s+is|its|it['’]s|it\\s+is)\\s+)?" +
+            "(?:going\\s+(?:to\\s+)?)?(?:(?:my|the|a|an|our|this|some)\\s+)?",
+        RegexOption.IGNORE_CASE,
+    )
+    private val due = Regex("\\bdue\\b", RegexOption.IGNORE_CASE)
+
+    /** Things that get handed in, so a date on one is when it's due. */
+    private val handedIn = "project homework essay assignment report coursework worksheet poster".split(" ").toSet()
+
+    /** "Pack a bag tonight for school tomorrow" is one job. School isn't a thing to save. */
+    private val notThings = "school work mum mom dad nan gran grandma grandad grandpa sister brother sis bro him me us everyone someone".split(" ").toSet()
+
+    /** "for my project" becomes "Project due", and "because the play is" becomes "Play". */
+    private fun eventName(clause: String, rest: String): String {
+        val name = rest.trim().replace(startsLinked, "").replace(eventLeadIn, "").trim()
+        val handIn = due.containsMatchIn(clause) || NoteWords.tokens(name).lastOrNull() in handedIn
+        return if (handIn && !due.containsMatchIn(name)) "$name due" else name
+    }
+
+    /** "Its due", with nothing to say what. [rest] is [clause] without its date. */
+    private fun onlySaysDue(clause: String, rest: String) = due.containsMatchIn(clause) && naming(rest).all { it == "due" }
+
+    /** "Finish my english essay" is about "english essay". */
+    private fun whatIsDue(job: String): String? =
+        withoutLeadIn(job.trim()).substringAfter(' ', "").trim().replace(eventLeadIn, "").takeIf { naming(it).isNotEmpty() }?.let { "$it due" }
+
+    /** Cuts a job from the thing it's for, but only when each has its own day. */
+    private fun cutAtLink(clause: String, parser: WhenParser): List<String> {
+        for (cut in link.findAll(clause)) {
+            val job = clause.substring(0, cut.range.first)
+            val event = clause.substring(cut.range.last + 1)
+            val now = parser.find(job)
+            val later = parser.find(event)
+            if (now.date == null || later.date == null || now.date == later.date || later.repeat != null || naming(now.rest).isEmpty()) continue
+            val names = naming(later.rest)
+            if (onlySaysDue(event, later.rest) || names.any { it !in needsMore && it !in notThings }) return listOf(job, "for $event")
+        }
+        return listOf(clause)
+    }
+
     /**
      * Takes apart one new thing that is really several: "bins tomorrow and tonight but the truck comes in 3 days" is two
-     * bin reminders and a truck. Only splits where each piece has its own day, so ordinary "and"s are left alone.
+     * bin reminders and a truck, and "research plants today for my project in 3 weeks" is a job and a due date.
+     * Only splits where the pieces have different days, so ordinary "and"s and "for"s are left alone.
+     * [names] are what the AI called things in these words. They are used where they fit.
      */
-    fun severalDays(add: Action.Add, parser: WhenParser): List<Action.Add> {
-        if ((parser.find(add.says).repeat?.days?.size ?: 0) > 1) return listOf(add)
+    fun severalDays(add: Action.Add, parser: WhenParser, names: List<String> = listOf(add.text)): List<Action.Add> {
+        val whole = parser.find(add.says)
+        if ((whole.repeat?.days?.size ?: 0) > 1) return listOf(add)
+        // The AI already cut it: "for my project in 3 weeks" came as its own thing.
+        if (startsLinked.containsMatchIn(add.says.trim()) && whole.date != null && naming(whole.rest).any { it !in needsMore && it !in notThings }) {
+            val name = eventName(add.says, whole.rest)
+            return listOf(Action.Add(name, name, "", whole))
+        }
         class Piece(val words: String, val times: MutableList<FoundWhen>)
         val pieces = mutableListOf<Piece>()
-        for (clause in add.says.split(clauseEnd).map { it.trim() }.filter { it.isNotEmpty() }) {
+        for (clause in add.says.split(clauseEnd).map { it.trim() }.filter { it.isNotEmpty() }.flatMap { cutAtLink(it, parser) }) {
             val found = parser.find(clause)
             val named = naming(found.rest).any { it !in needsMore }
+            val before = pieces.lastOrNull()
+            if (onlySaysDue(clause, found.rest) && found.date != null && before != null && before.times.isNotEmpty()) {
+                pieces += Piece(whatIsDue(before.words) ?: return listOf(add), mutableListOf(found))
+                continue
+            }
             if (!named && naming(found.rest).isNotEmpty()) return listOf(add)
+            val words = if (startsLinked.containsMatchIn(clause)) eventName(clause, found.rest) else found.rest
             when {
-                found.date == null -> if (named && pieces.isEmpty()) pieces += Piece(found.rest, mutableListOf())
-                !named -> pieces.lastOrNull()?.times?.add(found) ?: return listOf(add)
-                pieces.lastOrNull()?.times?.isEmpty() == true -> return listOf(add)
-                else -> pieces += Piece(found.rest, mutableListOf(found))
+                // After something with a day, something without one is separate: "bins tomorrow and buy milk".
+                found.date == null -> if (named) pieces += Piece(words, if (pieces.isEmpty()) mutableListOf() else mutableListOf(found))
+                !named -> before?.times?.add(found) ?: return listOf(add)
+                before?.times?.isEmpty() == true -> return listOf(add)
+                else -> pieces += Piece(words, mutableListOf(found))
             }
         }
-        if (pieces.sumOf { it.times.distinctBy { time -> time.date }.size } < 2 || pieces.any { it.times.isEmpty() }) return listOf(add)
+        if (pieces.sumOf { it.times.mapNotNull { time -> time.date }.distinct().size } < 2 || pieces.any { it.times.isEmpty() }) return listOf(add)
+        // "Research plants for project in 3 weeks" is also a name for just "Research plants".
+        val known = names.flatMap { name -> listOf(name) + link.findAll(name).map { name.substring(0, it.range.first) } }.map { parser.find(it).rest }
         return pieces.flatMap { piece ->
-            val same = naming(parser.find(add.text).rest).let { own -> own.size == naming(piece.words).size && own.all { w -> naming(piece.words).any { sameWord(w, it) } } }
+            val own = naming(piece.words)
+            val name = known.find { name -> naming(name).let { it.size == own.size && it.all { w -> own.any { o -> sameWord(w, o) } } } }
             // "Saturday and Sunday at 10" is 10 on both days.
             val shared = piece.times.last()
             piece.times.map { time ->
-                val whole = if (time.time == null && time.part == null) time.copy(time = shared.time, part = shared.part.takeIf { piece.times.size == 1 }) else time
-                Action.Add(piece.words, if (same) add.text else "", "", whole)
+                val at = if (time.time == null && time.part == null) time.copy(time = shared.time, part = shared.part.takeIf { piece.times.size == 1 }) else time
+                Action.Add(piece.words, name.orEmpty(), "", at)
             }
         }
     }

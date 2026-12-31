@@ -64,6 +64,12 @@ val PRACTICE = MUST_PASS + listOf(
     case("repeats", saved(), "judo every mon and thurs 6pm", "R|Judo|1*mon,thu|18:00"),
     case("two days", saved(), "water plants on thursday and saturday", "R|Water plants|1|-", "R|Water plants|3|-"),
     case("similar items", saved("R|Flu jab|2|-", "R|Flu jab for Dad|5|-"), "dads flu jab is at 2:15pm", "1=", "2>R|Flu jab for Dad|5|14:15"),
+    // One sentence about two things, each with its own day.
+    case("two things", saved(), "buy balloons tomorrow for the party on saturday", "R|Buy balloons|1|-", "R|Party|3|-"),
+    case("two things", saved("T|Feed cat|-|-"), "finish my english essay tonight its due on friday", "1=", "R|Finish my english essay ~ Finish english essay|0|night", "R|English essay due|2|-"),
+    case("two things", saved(), "pack my bag tonight for the school trip tomorrow at 7am", "R|Pack my bag ~ Pack bag|0|night", "R|School trip|1|07:00"),
+    case("two things", saved(), "start the poster on saturday for my science project due in 2 weeks and buy glue", "R|Start the poster|3|-", "R|Science project due|14|-", "T|Buy glue|-|-"),
+    case("two things", saved(), "pack bag tonight for school", "R|Pack bag for school|0|night"),
 ) + listPractice()
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =

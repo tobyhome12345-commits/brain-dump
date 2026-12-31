@@ -447,18 +447,18 @@ class AppTest {
         ui.onNodeWithText("Run AI tests").performScrollTo()
         screenshot("14-debug")
         tap("Run AI tests")
-        see("8 of 8 passed")
-        ui.onNodeWithText("8 of 8 passed").performScrollTo()
+        see("9 of 9 passed")
+        ui.onNodeWithText("9 of 9 passed").performScrollTo()
         screenshot("15-ai-tests")
         ui.onNodeWithText("Copy test results").performScrollTo().performClick()
-        assertTrue("8 of 8 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertTrue("9 of 9 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
 
         ai.mood = FakeAi.Mood.BROKEN
         ai.listsBroken = true
         ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
-        see("0 of 8 passed")
-        ui.onNodeWithText("0 of 8 passed").performScrollTo()
+        see("0 of 9 passed")
+        ui.onNodeWithText("0 of 9 passed").performScrollTo()
         screenshot("16-ai-tests-failing")
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
     }

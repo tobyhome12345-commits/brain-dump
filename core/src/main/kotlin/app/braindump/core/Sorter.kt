@@ -53,7 +53,12 @@ class Sorter(
             val parser = WhenParser(now, dayFirst)
             val read = ReplyReader.read(reply, note, candidates)
             val actions = read.flatMap { action ->
-                if (action is Action.Add) return@flatMap Matcher.severalDays(action, parser)
+                if (action is Action.Add) {
+                    // The AI may give two things but quote the whole sentence for both. Then it only needs taking apart once.
+                    val same = read.filterIsInstance<Action.Add>().filter { it.says.equals(action.says, ignoreCase = true) }
+                    val several = Matcher.severalDays(action, parser, same.map { it.text })
+                    return@flatMap if (several.size > 1 && same.first() !== action) emptyList() else several
+                }
                 val item = action.savedItem ?: return@flatMap listOf(action)
                 val extras = Matcher.separateThings(action.says, item)
                 if (extras.isEmpty()) return@flatMap listOf(action)
@@ -126,8 +131,8 @@ private class Applier(
                     val item = agreed(action.says, action.item, meant)
                     update(item, if (item == action.item) action.text else "", newest(found, action.says, item), action.says)
                 }
-                Matcher.Meant.Unclear -> addWords(action.says, found)
-                Matcher.Meant.NothingSaved -> addWords(action.says, found)
+                Matcher.Meant.Unclear -> addWords(action.says, found, action.text)
+                Matcher.Meant.NothingSaved -> addWords(action.says, found, action.text)
             }
             is Action.Remove -> when (meant) {
                 is Matcher.Meant.Clear -> {
@@ -218,11 +223,13 @@ private class Applier(
     }
 
     /** It isn't clear which saved item was meant, so nothing is changed and the person's own words are kept. */
-    private fun addWords(words: String, found: FoundWhen) {
+    private fun addWords(words: String, found: FoundWhen, name: String = "") {
         // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
         val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
         if (whole) return insert(words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase), found)
-        for (add in Matcher.severalDays(Action.Add(words, "", ""), parser)) insert(clean(Matcher.withoutLeadIn(add.says)), add.known ?: found)
+        for (add in Matcher.severalDays(Action.Add(words, name, ""), parser)) {
+            insert(clean(add.text.takeIf { add.known != null && it.isNotBlank() } ?: Matcher.withoutLeadIn(add.says)), add.known ?: found)
+        }
     }
 
     private fun insert(text: String, found: FoundWhen) {
