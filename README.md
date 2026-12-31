@@ -52,7 +52,8 @@ ci/ai-tests.sh model.litertlm must        # the 8 that must always pass
 
 Putting `[ai-tests]` in a commit message runs all of them on GitHub, split over several machines.
 
-Version 1.1 on Qwen3-1.7B: 42 of 42 practice, 20 of 20 secret, must-pass 5 of 5 five times in a row, no wrong item changed.
+Version 1.2 on Qwen3-1.7B: 64 of 66 practice, 31 of 32 secret, must-pass 8 of 8 five times in a row, no wrong item changed.
+Known weak spot: it sometimes makes two lists that mean the same, like "Education" and "School".
 
 The secret tests must not be used for tuning. If one has to be opened to find a problem, replace it with a new one.
 The debug screen's **Run AI tests** button runs the 8 must-pass tests on the phone, with made-up items only.
