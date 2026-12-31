@@ -73,14 +73,14 @@ Settings > Save a backup writes the saved things, original dumps, draft and remi
 `ci/ai-tests.sh` runs the real model file through the app's own prompt, settings and checks on a desktop CPU (needs Java 25):
 
 ```
-ci/ai-tests.sh model.litertlm practice    # 80 tests used for improving it
-ci/ai-tests.sh model.litertlm secret      # 39 tests that only report pass or fail
+ci/ai-tests.sh model.litertlm practice    # 88 tests used for improving it
+ci/ai-tests.sh model.litertlm secret      # 42 tests that only report pass or fail
 ci/ai-tests.sh model.litertlm must        # the 12 that must always pass
 ```
 
 Putting `[ai-tests]` in a commit message runs all of them on GitHub, split over several machines.
 
-Version 1.3 on Qwen3-1.7B: 78 of 80 practice, 37 of 39 secret, must-pass 11 of 11 five times in a row, no wrong item changed.
+Version 1.3 on Qwen3-1.7B: 86 of 88 practice, 40 of 42 secret, must-pass 12 of 12 five times in a row, no wrong item changed.
 Known weak spot: it sometimes makes two lists that mean the same, like "Education" and "School".
 
 The secret tests must not be used for tuning. If one has to be opened to find a problem, replace it with a new one.
