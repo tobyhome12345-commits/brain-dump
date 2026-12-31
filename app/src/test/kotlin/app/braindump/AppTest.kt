@@ -388,7 +388,13 @@ class AppTest {
         see("Added to Health: Vet")
         tap("Saved lists")
         ui.onNodeWithText("Shopping").assertExists()
+        tap("Vet")
+        ui.onNodeWithTag("edit-list").performTextReplacement(" shopping ")
+        tap("Save")
+        ui.waitForIdle()
+        assertEquals("Shopping", lists()["Vet"])
         ui.onNodeWithContentDescription("Delete Buy milk").performClick()
+        ui.onNodeWithContentDescription("Delete Vet").performClick()
         ui.onNodeWithText("Shopping").assertDoesNotExist()
     }
 
