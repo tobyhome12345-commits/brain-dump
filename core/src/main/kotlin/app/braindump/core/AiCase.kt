@@ -9,7 +9,7 @@ import java.time.LocalDateTime
  * - kind: T, I or R. Left over from version 1.1, which had built-in To-dos, Ideas and Reminders lists. Not checked any more.
  * - text: ` ~ ` separates wordings that are equally right
  * - day: how many days after [NOW], or `-` for none. `*` adds a repeat: `2*fri`, `-*day`, `-*2week`, or `0*year/5` for 5 years
- * - time: `17:00` when am/pm is certain, `6:30?` when it isn't, a part of the day like `night`, or `-`
+ * - time: `17:00` when am/pm is certain, `6:30?` when it isn't, `17:00-19:00` with an end, a part of the day like `night`, or `-`
  *
  * - a fifth part, on saved items only, is the list it is in
  *
@@ -79,6 +79,11 @@ val MUST_PASS = listOf(
         "A move and two more things", "two things", listOf("R|Dentist|1|20:00", "R|Optomatrist|5|18:00", "R|Buy milk|-|-"),
         listOf("Wait no dentist tomorrow, its now 1 week from now 4pm. Soccer tryouts tomorrow at 2am. I should research about the plants today for my project in 3 weeks."),
         listOf("1>R|Dentist|7|16:00", "2=", "3=", "R|Soccer tryouts|1|02:00", "R|Research plants ~ Research about the plants|0|-", "R|Project due|21|-"),
+    ),
+    AiCase(
+        "From one time to another", "start and end", listOf("R|Dentist|7|16:00"),
+        listOf("Soccer tryouts tomorrow at 2am. I want to learn a new skill tomorrow 5am to 10am."),
+        listOf("1=", "R|Soccer tryouts|1|02:00", "R|Learn a new skill ~ Learn new skill|1|05:00-10:00"),
     ),
     AiCase(
         "The AI makes its own lists", "lists",

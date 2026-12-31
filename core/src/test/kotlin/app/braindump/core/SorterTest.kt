@@ -217,6 +217,26 @@ class SorterTest {
     }
 
     @Test
+    fun `a start and an end are both kept`() {
+        val says = "I want to learn a new skill tomorrow 5am to 10am"
+        val both = "Learn a new skill|Tomorrow 5:00 am to 10:00 am"
+        // The AI copies all of it, or only one half, or none.
+        for (time in listOf("tomorrow 5am to 10am", "tomorrow 5am", "10am", "")) {
+            assertEquals(time, listOf(both), show(sort(says, emptyList(), reply(add(says, "Learn a new skill", time = time))).items))
+        }
+        val skill = Item("Learn a new skill", id = "s", date = today.plusDays(1), time = ClockTime(5, 0, true), changedAt = 1)
+        // Saved before ends were kept: dumping it again adds the end instead of a second one.
+        assertEquals(listOf(both), show(sort(says, listOf(skill), reply(add(says, "Learn a new skill", time = "tomorrow 5am"))).items))
+        fun change(says: String, time: String) =
+            show(sort(says, listOf(skill.copy(end = ClockTime(10, 0, true))), reply(update(1, says, "Learn a new skill", time))).items).joinToString().substringAfter('|')
+        assertEquals("Tomorrow 6:00 am to 11:00 am", change("new skill moved to 6am", "6am"))
+        assertEquals("Tomorrow 7:00 am to 9:00 am", change("new skill is 7 to 9am now", "7 to 9am"))
+        assertEquals("Tomorrow 5:00 am to 11:00 am", change("new skill goes on until 11am", "until 11am"))
+        assertEquals("Fri 15 Jan 5:00 am to 10:00 am", change("new skill moved to friday", "friday"))
+        assertEquals("Tomorrow 8:00 am to 1:00 pm", change("new skill moved from 5am to 8am", "from 5am to 8am"))
+    }
+
+    @Test
     fun `one bad sentence does not block the others`() {
         val note = "Buy bread. Swim friday. Call nan"
         val result = sort(note, emptyList(), "oops", "oops", reply(add("Buy bread")), "oops", "oops", reply(add("Call nan")), "oops", "oops")
@@ -367,9 +387,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(76, PRACTICE.size)
-        assertEquals(37, SECRET.size)
-        assertEquals(113, (PRACTICE + SECRET).map { it.name }.distinct().size)
+        assertEquals(80, PRACTICE.size)
+        assertEquals(39, SECRET.size)
+        assertEquals(119, (PRACTICE + SECRET).map { it.name }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

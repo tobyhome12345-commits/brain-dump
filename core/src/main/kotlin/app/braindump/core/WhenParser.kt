@@ -11,6 +11,8 @@ import java.time.temporal.TemporalAdjusters
 data class FoundWhen(
     val date: LocalDate? = null,
     val time: ClockTime? = null,
+    /** The "10am" of "5am to 10am". */
+    val end: ClockTime? = null,
     val part: String? = null,
     val lead: String? = null,
     /** "an hour later", "back a week": only makes sense compared to a saved time. */
@@ -56,6 +58,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             ?: first(SHIFT_BEFORE) { shiftMinutes(it.groupValues[3], it.groupValues[4], it.groupValues[2]) }
 
         var time: ClockTime? = null
+        var end: ClockTime? = null
         var part: String? = null
         var start: LocalDate? = null
         var repeat = first(EVERY_DAYS) { match ->
@@ -124,11 +127,12 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         date = date ?: start
 
         time = time
-            ?: RANGE.find(left)?.let { match ->
-                // "7-9pm" starts at 7 pm. The words stay in the text, so the end isn't lost.
-                val (start, minutes, end, half) = match.destructured
-                val value = clock(start, minutes, if (start.toInt() % 12 <= end.toInt() % 12) half else "")
-                value?.also { for (i in match.range) left[i] = ' ' }
+            ?: first(RANGE) { match ->
+                val (from, to) = range(match, left, onlyWhenWords) ?: return@first null
+                // "Moved from 5pm to 7pm" is one new time, not a start and an end.
+                if (match.groupValues[2].equals("from", ignoreCase = true) && MOVED.containsMatchIn(left.substring(0, match.range.first))) return@first to
+                end = to
+                from
             }
             ?: first(NOON) { ClockTime(12, 0, true) }
             ?: first(MIDNIGHT) { ClockTime(0, 0, true) }
@@ -154,7 +158,8 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             }?.let { match -> match.groupValues[2].lowercase().also { take(match) } }
         }
         time = time?.let { settle(it, part) }
-        return FoundWhen(date, time, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, repeat, tidy(left.toString(), text, used))
+        end = time?.let { end?.after(it) }
+        return FoundWhen(date, time, end, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, repeat, tidy(left.toString(), text, used))
     }
 
     /** Every different day mentioned. */
@@ -196,6 +201,32 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         }
     }
 
+    /** The start and end of "5am to 10am". Null when it's something else, like "10 to 6" (5:50) or "6 to 8 people". */
+    private fun range(match: MatchResult, text: CharSequence, onlyWhenWords: Boolean): Pair<ClockTime, ClockTime>? {
+        val (_, openerText, first, joiner, second) = match.destructured
+        val opener = openerText.lowercase()
+        if (joiner.equals("and", ignoreCase = true) && opener != "between") return null
+        val certain = CLEARLY_TIME.containsMatchIn(second)
+        if (!certain && (!NO_COUNT_AFTER.matchesAt(text, match.range.last + 1) || (opener != "from" && OTHER_WORD.matchesAt(text, match.range.last + 1)))) return null
+        if (!certain && !CLEARLY_TIME.containsMatchIn(first) && opener !in setOf("from", "between", "at", "@") && !onlyWhenWords) return null
+        val minutesTo = joiner.equals("to", ignoreCase = true) && first.lowercase() in setOf("5", "10", "20", "five", "ten") && opener !in setOf("from", "between")
+        if (minutesTo && (!certain || opener in setOf("at", "@") || first == "20")) return null
+        var start = point(first) ?: return null
+        val end = point(second) ?: return null
+        // "7-9pm" starts at 7 pm, but "11-2pm" doesn't say which 11.
+        if (!start.sure && end.sure && start.minutes % HALF_DAY < end.minutes % HALF_DAY) start = start.copy(hour = start.hour % 12 + end.hour / 12 * 12, sure = true)
+        return (start to end).takeIf { start != end }
+    }
+
+    /** One end of a range: "5am", "7:30", "half 5", "noon". */
+    private fun point(text: String): ClockTime? {
+        val words = text.lowercase()
+        if (words == "noon" || words == "midday") return ClockTime(12, 0, true)
+        if (words == "midnight") return ClockTime(0, 0, true)
+        val (half, hour, joined, minutes, amPm) = POINT_PARTS.matchEntire(words)?.destructured ?: return null
+        return clock(hour, if (half.isNotEmpty()) "30" else joined + minutes, amPm)
+    }
+
     private fun clock(hourText: String, minuteText: String, amPm: String): ClockTime? {
         val hour = number(hourText)?.toInt() ?: return null
         val minute = minuteText.ifEmpty { "0" }.toInt()
@@ -214,7 +245,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             "quarter", "a quarter" -> 15
             else -> number(amount.lowercase().removeSuffix("minutes").removeSuffix("mins").trim())?.toInt() ?: return null
         }
-        if (minutes !in 1..59) return null
+        if (minutes !in 1..59 || (number(hourText) ?: 0) > 12) return null
         val on = clock(hourText, "", amPm) ?: return null
         if (direction.lowercase() == "past") return on.copy(minute = minutes)
         val hour = if (on.sure) (on.hour + 23) % 24 else if (on.hour == 1) 12 else on.hour - 1
@@ -330,12 +361,21 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val THE_NTH = Regex("$LEAD(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s+(?:birthday|time|place|grade|year|floor|street|edition|period))", ignore)
 
         private val WEEKDAY_NTH = Regex("$LEAD(?:$DAY)\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)\\b", ignore)
-        private val RANGE = Regex("(?<![\\d:.£$/])\\b(\\d{1,2})(?:[:.](\\d{2}))?\\s*[-–]\\s*(\\d{1,2})(?:[:.]\\d{2})?$AMPM", ignore)
+        private const val POINT = "noon|midday|midnight|(?:half\\s+(?:past\\s+)?)?(?:$HOUR)(?:[:.]\\d{2})?(?:\\s*(?:a\\.?m\\b\\.?|p\\.?m\\b\\.?))?|\\d{3,4}\\s*(?:a\\.?m\\b\\.?|p\\.?m\\b\\.?)"
+        private val POINT_PARTS = Regex("(half\\s+(?:past\\s+)?)?($HOUR)(?:(\\d{2})(?=\\s*[ap])|[:.](\\d{2}))?$AMPM?", ignore)
+        private val RANGE = Regex(
+            "()(?:\\b(from|between|at|on|for|@)\\s+)?(?<![\\d:.£$/-])(?<!\\bpast\\s)(?<!\\bto\\s)\\b($POINT)\\s*(-|–|—|\\b(?:to|till|til|until|and)\\b)\\s*\\b($POINT)(?![\\w:%/-]|\\.\\d)",
+            ignore,
+        )
+        private val CLEARLY_TIME = Regex("\\d\\s*[ap]\\.?m|[a-z]\\s+[ap]\\.?m\\b|[:.]\\d|noon|mid|half", ignore)
+        private val NO_COUNT_AFTER = Regex(NOT_A_COUNT, ignore)
+        private val OTHER_WORD = Regex("\\s+(?!$AFTER_HOUR)\\p{L}", ignore)
+        private val MOVED = Regex("\\b(?:mov|chang|switch|swap|push|resched|postpon|delay|rearrang|gone|went)\\w*(?:\\s+(?:it|that|this|back|forward))*\\s*$", ignore)
 
         private val NOON = Regex("$LEAD(?:12\\s+)?(?:noon|midday)\\b", ignore)
         private val MIDNIGHT = Regex("$LEAD(?:12\\s+)?midnight\\b", ignore)
-        private val PAST_TO = Regex("$LEAD(a quarter|quarter|(?:5|10|20|25|five|ten|twenty)|\\d{1,2}\\s*min(?:ute)?s)\\s+(past|to)\\s+($HOUR)\\b$AMPM?", ignore)
-        private val HALF = Regex("$LEAD\\bhalf\\s+(?:past\\s+)?($HOUR)\\b$AMPM?(?!\\s*(?:hours?|days?|price))", ignore)
+        private val PAST_TO = Regex("$LEAD(a quarter|quarter|(?:5|10|20|25|five|ten|twenty)|\\d{1,2}\\s*min(?:ute)?s)\\s+(past|to)\\s+($HOUR)(?:$AMPM|\\b)", ignore)
+        private val HALF = Regex("$LEAD\\bhalf\\s+(?:past\\s+)?($HOUR)(?:$AMPM|\\b)(?!\\s*(?:hours?|days?|price))", ignore)
         private val COLON = Regex("$LEAD(?<![\\d:£$.])(\\d{1,2})[:.](\\d{2})(?![\\d%])$AMPM?", ignore)
         private val AM_PM = Regex("$LEAD(?<![\\d:.£$])(\\d{1,4})$AMPM", ignore)
         private val O_CLOCK = Regex("$LEAD($HOUR)\\s*(?:o['’]?\\s?clock|ish)\\b", ignore)
@@ -363,6 +403,36 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
     }
 }
 
+private const val HALF_DAY = 12 * 60
+private val ClockTime.minutes get() = hour * 60 + minute
+
+private fun ClockTime.plus(more: Long): ClockTime {
+    if (sure) return Math.floorMod(minutes + more, 2L * HALF_DAY).toInt().let { ClockTime(it / 60, it % 60, true) }
+    return Math.floorMod(minutes + more, HALF_DAY.toLong()).toInt().let { ClockTime(if (it / 60 == 0) 12 else it / 60, it % 60, false) }
+}
+
+/** An end time nobody said am or pm for is the first one after the [start]. */
+fun ClockTime.after(start: ClockTime): ClockTime {
+    if (sure || !start.sure) return this
+    val early = ClockTime(hour % 12, minute, true)
+    return if (Math.floorMod(early.minutes - start.minutes, 2 * HALF_DAY).let { it in 1..HALF_DAY }) early else early.copy(hour = early.hour + 12)
+}
+
+/** Starts at [start] instead. Something from 5 to 7 that moves to 6 is still two hours long. */
+fun Item.startingAt(start: ClockTime): Item {
+    val old = time
+    val finish = end
+    if (old == null || finish == null || old.sure != finish.sure) return copy(time = start, end = finish?.after(start), part = null)
+    val length = Math.floorMod(finish.minutes - old.minutes, if (old.sure) 2 * HALF_DAY else HALF_DAY)
+    return copy(time = start, end = start.plus(length.toLong()), part = null)
+}
+
+/** Someone tapped am or pm. */
+fun Item.sure(pm: Boolean): Item {
+    val start = time?.let { ClockTime(it.hour % 12 + if (pm) 12 else 0, it.minute, true) } ?: return this
+    return copy(time = start, end = end?.after(start))
+}
+
 /** Applies a "make it 7" style change to a saved time, keeping am or pm if the saved time had it. */
 fun ClockTime.following(old: ClockTime?): ClockTime {
     if (sure || old == null || !old.sure) return this
@@ -377,10 +447,9 @@ fun Item.shifted(minutes: Long): Item? {
     if (minutes % (24 * 60) == 0L) return date?.let { copy(date = it.plusDays(minutes / (24 * 60))) }
     if (old == null) return null
     if (!old.sure) {
-        val total = Math.floorMod((old.hour % 12) * 60L + old.minute + minutes, 12 * 60L).toInt()
-        return copy(time = ClockTime(if (total / 60 == 0) 12 else total / 60, total % 60, false))
+        return startingAt(old.plus(minutes))
     }
     val start = LocalDateTime.of(date ?: LocalDate.EPOCH, LocalTime.of(old.hour, old.minute))
-    val end = start.plus(minutes, ChronoUnit.MINUTES)
-    return copy(date = date?.let { end.toLocalDate() }, time = ClockTime(end.hour, end.minute, true))
+    val moved = start.plus(minutes, ChronoUnit.MINUTES)
+    return startingAt(ClockTime(moved.hour, moved.minute, true)).copy(date = date?.let { moved.toLocalDate() })
 }

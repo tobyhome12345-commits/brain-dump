@@ -10,7 +10,7 @@ object Matcher {
     private val filler = (
         "a an the to of for and or in on at by with from about into is are was were be been it its this that these those my me i im ive " +
             "you your we were our us he she they them his her their do does did done have has had need needs want wants gotta got get gets " +
-            "getting go going gonna um uh er ok okay so oh yeah yep lol haha hmm like just really kinda maybe perhaps also but then if what " +
+            "getting go goes going until till til gonna um uh er ok okay so oh yeah yep lol haha hmm like just really kinda maybe perhaps also but then if what " +
             "how please pls thanks remember forget dont don't remind reminder idea thing stuff every each yearly annually will would could should can there as up out " +
             "there's theres bit some any all too both w hey right well yes"
         ).split(" ").toSet()
@@ -58,6 +58,7 @@ object Matcher {
         if (movesOnly.containsMatchIn(words) || keepIt.containsMatchIn(words)) return false
         return cancelWords.containsMatchIn(words) || (isOff.containsMatchIn(words) && !otherOff.containsMatchIn(words))
     }
+    fun saysMoved(words: String) = movesOnly.containsMatchIn(words)
     fun saysChanged(words: String) = moveWords.containsMatchIn(words)
 
     /** The words that name a thing, without grammar, dates, or words that only say something changed. */
@@ -235,7 +236,7 @@ object Matcher {
             // "Saturday and Sunday at 10" is 10 on both days.
             val shared = piece.times.last()
             piece.times.map { time ->
-                val at = if (time.time == null && time.part == null) time.copy(time = shared.time, part = shared.part.takeIf { piece.times.size == 1 }) else time
+                val at = if (time.time == null && time.part == null) time.copy(time = shared.time, end = shared.end, part = shared.part.takeIf { piece.times.size == 1 }) else time
                 Action.Add(piece.words, name.orEmpty(), "", at)
             }
         }

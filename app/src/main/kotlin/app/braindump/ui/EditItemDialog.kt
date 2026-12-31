@@ -46,7 +46,9 @@ import app.braindump.MainViewModel
 import app.braindump.core.ClockTime
 import app.braindump.core.Item
 import app.braindump.core.WhenText
+import app.braindump.core.after
 import app.braindump.core.on
+import app.braindump.core.sure
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -58,6 +60,7 @@ fun EditItemDialog(vm: MainViewModel, item: Item, lists: List<String>, onClose: 
     var edited by remember(item.id) { mutableStateOf(item.on(vm.today)) }
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
+    var pickingEnd by remember { mutableStateOf(false) }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(16.dp).imePadding().navigationBarsPadding().fillMaxWidth(), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -77,12 +80,18 @@ fun EditItemDialog(vm: MainViewModel, item: Item, lists: List<String>, onClose: 
                 )
                 WhenRow(
                     (edited.time?.let(WhenText::time) ?: edited.part)?.let { "Time: $it" } ?: "Add a time", edited.time != null || edited.part != null, "Clear time",
-                    onPick = { pickingTime = true }, onClear = { edited = edited.copy(time = null, part = null).withoutLooseLead() },
+                    onPick = { pickingTime = true }, onClear = { edited = edited.copy(time = null, end = null, part = null).withoutLooseLead() },
                 )
+                if (edited.time != null) {
+                    WhenRow(
+                        edited.end?.let { "Until: ${WhenText.time(it)}" } ?: "Add an end time", edited.end != null, "Clear end time",
+                        onPick = { pickingEnd = true }, onClear = { edited = edited.copy(end = null) },
+                    )
+                }
                 edited.time?.takeIf { !it.sure }?.let { time ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SecondButton("${WhenText.time(time)} am", { edited = edited.copy(time = time.sure(pm = false)) }, Modifier.weight(1f))
-                        SecondButton("${WhenText.time(time)} pm", { edited = edited.copy(time = time.sure(pm = true)) }, Modifier.weight(1f))
+                        SecondButton("${WhenText.time(time)} am", { edited = edited.sure(pm = false) }, Modifier.weight(1f))
+                        SecondButton("${WhenText.time(time)} pm", { edited = edited.sure(pm = true) }, Modifier.weight(1f))
                     }
                 }
                 edited.repeat?.let { repeat ->
@@ -124,7 +133,8 @@ fun EditItemDialog(vm: MainViewModel, item: Item, lists: List<String>, onClose: 
         val repeat = edited.repeat?.let { if (it.days.size == 1) it.copy(days = setOf(date.dayOfWeek.value)) else it }
         edited = edited.copy(date = date, repeat = repeat)
     }
-    if (pickingTime) PickTime(edited.time, { pickingTime = false }) { edited = edited.copy(time = it, part = null) }
+    if (pickingTime) PickTime(edited.time, { pickingTime = false }) { edited = edited.copy(time = it, end = edited.end?.after(it), part = null) }
+    if (pickingEnd) PickTime(edited.end ?: edited.time, { pickingEnd = false }) { edited = edited.copy(end = it) }
 }
 
 private fun Item.withoutLooseLead() = if (hasWhen) this else copy(lead = null, part = null)

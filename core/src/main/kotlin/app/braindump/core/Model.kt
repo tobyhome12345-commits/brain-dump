@@ -27,6 +27,8 @@ data class Item(
     val id: String = UUID.randomUUID().toString(),
     @Serializable(DateAsText::class) val date: LocalDate? = null,
     val time: ClockTime? = null,
+    /** When it finishes, for "5am to 10am". Only ever set together with [time]. */
+    val end: ClockTime? = null,
     /** "morning", "afternoon", "evening" or "night", when that is all that was said. */
     val part: String? = null,
     /** "by", "before", "until", "after" or "around", so a deadline still reads like one. */

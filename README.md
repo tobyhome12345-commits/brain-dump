@@ -45,9 +45,9 @@ picks a name here, so it can't change the things themselves. If it fails, they s
 `ci/ai-tests.sh` runs the real model file through the app's own prompt, settings and checks on a desktop CPU (needs Java 25):
 
 ```
-ci/ai-tests.sh model.litertlm practice    # 76 tests used for improving it
-ci/ai-tests.sh model.litertlm secret      # 37 tests that only report pass or fail
-ci/ai-tests.sh model.litertlm must        # the 10 that must always pass
+ci/ai-tests.sh model.litertlm practice    # 80 tests used for improving it
+ci/ai-tests.sh model.litertlm secret      # 39 tests that only report pass or fail
+ci/ai-tests.sh model.litertlm must        # the 11 that must always pass
 ```
 
 Putting `[ai-tests]` in a commit message runs all of them on GitHub, split over several machines.
@@ -56,7 +56,7 @@ Version 1.2 on Qwen3-1.7B: 74 of 76 practice, 35 of 37 secret, must-pass 10 of 1
 Known weak spot: it sometimes makes two lists that mean the same, like "Education" and "School".
 
 The secret tests must not be used for tuning. If one has to be opened to find a problem, replace it with a new one.
-The debug screen's **Run AI tests** button runs the 10 must-pass tests on the phone, with made-up items only.
+The debug screen's **Run AI tests** button runs the 11 must-pass tests on the phone, with made-up items only.
 
 ## Releases
 

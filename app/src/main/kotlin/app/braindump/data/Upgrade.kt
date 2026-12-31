@@ -40,7 +40,7 @@ object Upgrade {
         if ((found.date == null && found.time == null && found.repeat == null) || Matcher.naming(found.rest).isEmpty()) return item
         return item.copy(
             text = found.rest.replaceFirstChar(Char::uppercase),
-            date = found.date, time = found.time, part = found.part, lead = found.lead, repeat = found.repeat,
+            date = found.date, time = found.time, end = found.end, part = found.part, lead = found.lead, repeat = found.repeat,
         )
     }
 }

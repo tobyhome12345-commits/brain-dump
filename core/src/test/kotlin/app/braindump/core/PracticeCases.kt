@@ -74,6 +74,10 @@ val PRACTICE = MUST_PASS + listOf(
     case("moved", saved("T|Buy milk|-|-"), "Wait no dentist tomorrow, its now 1 week from now 4pm. Soccer tryouts tomorrow at 2am", "1=", "R|Dentist|7|16:00", "R|Soccer tryouts|1|02:00"),
     case("moved", saved("R|Dentist|7|16:00", "R|Soccer tryouts|1|02:00", "R|Optomatrist|5|18:00"), "no dentist tomorrow, its 1 week from now at 4pm. Soccer tryouts tomorrow at 2am. I should research about the plants today for my project in 3 weeks", "1=", "2=", "3=", "R|Research plants ~ Research about the plants|0|-", "R|Project due|21|-"),
     case("two things", saved("R|Research plants|0|-", "R|Project due|21|-", "R|Judo|2|17:00"), "research plants today for my project in 3 weeks", "1=", "2=", "3="),
+    // A start and an end.
+    case("start and end", saved("R|Swim|2|17:00-19:00", "T|Buy milk|-|-"), "swim moved to 6pm on friday and youth club is tomorrow from 7 to 9pm", "1>R|Swim|2|18:00-20:00", "2=", "R|Youth club|1|19:00-21:00"),
+    case("start and end", saved("R|Learn new skill|1|05:00"), "learn a new skill tomorrow 5am to 10am", "1>R|Learn new skill ~ Learn a new skill|1|05:00-10:00"),
+    case("start and end", saved(), "bake sale saturday 10am-2pm, train is at ten to 6 tomorrow", "R|Bake sale|3|10:00-14:00", "R|Train|1|5:50?"),
 ) + listPractice()
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =

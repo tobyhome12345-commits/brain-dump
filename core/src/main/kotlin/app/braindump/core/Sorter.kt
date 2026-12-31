@@ -218,22 +218,35 @@ private class Applier(
         val fromAi = if (picked.isBlank()) FoundWhen(rest = "") else parser.find(picked, onlyWhenWords = true)
         val fromPhrase = parser.find(action.says)
         if (fromAi.isEmpty) return fromPhrase
+        val clock = clockOf(fromAi, fromPhrase)
         // The AI sometimes drops the "every", and then "mon and thurs" looks like one Monday.
-        if (fromPhrase.repeat != null && fromAi.repeat == null) return fromPhrase.copy(time = fromPhrase.time ?: fromAi.time)
+        if (fromPhrase.repeat != null && fromAi.repeat == null) return fromPhrase.withClockOf(clock)
         return fromAi.copy(
             // The AI sometimes drops a word: "5 days" instead of "in 5 days".
             date = fromAi.date ?: fromPhrase.date,
-            time = fromAi.time ?: fromPhrase.time,
+            time = clock.time,
+            end = clock.end,
             lead = fromAi.lead ?: fromPhrase.lead,
             part = fromAi.part ?: fromPhrase.part,
             repeat = fromAi.repeat ?: fromPhrase.repeat,
         )
     }
 
+    private fun FoundWhen.withClockOf(other: FoundWhen) = copy(time = other.time, end = other.end)
+
+    /** Which of the two to believe about the time. The AI sometimes copies only one half of "5am to 10am". */
+    private fun clockOf(fromAi: FoundWhen, fromPhrase: FoundWhen): FoundWhen {
+        fun same(a: ClockTime?, b: ClockTime?) = a != null && b != null && a.hour % 12 == b.hour % 12 && a.minute == b.minute
+        val half = fromAi.end == null && fromPhrase.end != null && (same(fromAi.time, fromPhrase.time) || same(fromAi.time, fromPhrase.end))
+        // "Moved from 5pm to 7pm" only looks like a start and an end when "moved" is missing.
+        val notARange = fromAi.end != null && fromPhrase.end == null && fromPhrase.time != null
+        return if (fromAi.time == null || half || notARange) fromPhrase else fromAi
+    }
+
     private fun add(action: Action.Add, found: FoundWhen, meant: Matcher.Meant) {
         // If the AI's name for it loses a detail or adds one, the person's own words are better.
         val lost = Matcher.naming(parser.find(action.says).rest).any { word -> Matcher.naming(action.text).none { Matcher.sameWord(it, word) } }
-        val text = clean(if (action.text.isBlank() || lost) Matcher.withoutLeadIn(action.says) else action.text)
+        val text = clean(Matcher.withoutLeadIn(if (action.text.isBlank() || lost) action.says else action.text))
         if (Matcher.naming(text).isEmpty()) bad("\"${action.text}\" does not make sense by itself")
         val clear = (meant as? Matcher.Meant.Clear)?.item
         if (clear != null && Matcher.saysChanged(action.says) && !found.isEmpty) {
@@ -249,9 +262,10 @@ private class Applier(
         val same = items.firstOrNull { !it.done && Matcher.sameThing(it.text, text) }
         if (same != null) {
             val adds = (found.date != null && same.date == null) || (found.time != null && same.time == null) ||
-                (found.repeat != null && same.repeat == null)
+                (found.end != null && same.end == null) || (found.repeat != null && same.repeat == null)
             val clashes = (found.date != null && same.date != null && found.date != same.date) ||
                 (found.time != null && same.time != null && found.time.following(same.time) != same.time) ||
+                (found.end != null && same.end != null && found.end.following(same.end) != same.end) ||
                 (found.repeat != null && same.repeat != null && found.repeat != same.repeat)
             if (!clashes) {
                 if (adds) update(same, same.text, found, action.says) else changes += Change(ChangeKind.ALREADY_SAVED, same, same)
@@ -278,10 +292,10 @@ private class Applier(
 
     private fun insert(text: String, found: FoundWhen) {
         val item = Item(
-            text = text, date = found.date, time = found.time,
+            text = text, date = found.date, time = found.time, end = found.end,
             part = found.part, lead = found.lead, repeat = found.repeat, changedAt = dumpNumber,
         )
-        if (items.any { !it.done && it.date == item.date && it.time == item.time && Matcher.sameThing(it.text, text) }) return
+        if (items.any { !it.done && it.date == item.date && it.time == item.time && it.end == item.end && Matcher.sameThing(it.text, text) }) return
         items = items + item
         changes += Change(ChangeKind.ADDED, null, item)
     }
@@ -298,9 +312,16 @@ private class Applier(
             // Something that is every Friday, moved to Thursday, is now every Thursday.
             after = after.copy(repeat = item.repeat.copy(days = setOf(found.date.dayOfWeek.value)))
         }
-        found.time?.let { after = after.copy(time = it.following(item.time), part = null) }
+        // "Swim goes on until 8": only the end is new.
+        val newEnd = found.time.takeIf { found.lead == "until" && found.date == null && item.time != null && !Matcher.saysMoved(says) }
+        if (newEnd != null) {
+            after = after.copy(end = newEnd.after(item.time!!))
+        } else if (found.time != null) {
+            val start = found.time.following(item.time)
+            after = if (found.end == null) after.startingAt(start) else after.copy(time = start, end = found.end.after(start), part = null)
+        }
         if (found.part != null && item.time == null) after = after.copy(part = found.part)
-        if (!found.isEmpty) after = after.copy(lead = found.lead)
+        if (!found.isEmpty && newEnd == null) after = after.copy(lead = found.lead)
 
         val aiText = clean(newText)
         // "make that 12 eggs": the amount is a detail the AI often forgets to copy.

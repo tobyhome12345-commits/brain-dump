@@ -71,14 +71,14 @@ class AiCaseRunner(private val ai: TextAi) {
         val parts = line.split("|")
         val (_, text, day, time) = parts
         return Item(
-            text.substringBefore(" ~ "), date = dayOf(day), time = timeOf(time), part = partOf(time),
+            text.substringBefore(" ~ "), date = dayOf(day), time = timeOf(time), end = endOf(time), part = partOf(time),
             repeat = repeatOf(day), list = parts.getOrNull(4),
         )
     }
 
     private fun fits(item: Item, line: String): Boolean {
         val (_, texts, day, time) = line.split("|")
-        return item.date == dayOf(day) && item.time == timeOf(time) && item.part == partOf(time) &&
+        return item.date == dayOf(day) && item.time == timeOf(time) && item.end == endOf(time) && item.part == partOf(time) &&
             item.repeat == repeatOf(day) &&
             texts.split(" ~ ").any { plain(it) == plain(item.text) }
     }
@@ -111,7 +111,9 @@ class AiCaseRunner(private val ai: TextAi) {
 
     private fun dayOf(day: String): LocalDate? = day.substringBefore('*').toLongOrNull()?.let { AiCase.NOW.toLocalDate().plusDays(it) }
     private fun partOf(time: String) = time.takeIf { it.length > 1 && it.none(Char::isDigit) }
-    private fun timeOf(time: String): ClockTime? {
+    private fun endOf(time: String) = timeOf(time.substringAfter('-', ""))
+    private fun timeOf(range: String): ClockTime? {
+        val time = range.substringBefore('-')
         if (time.none(Char::isDigit)) return null
         val (hour, minute) = time.removeSuffix("?").split(":").map { it.toInt() }
         return if (time.endsWith("?")) ClockTime(hour, minute, false) else LocalTime.of(hour, minute).let { ClockTime(it.hour, it.minute, true) }

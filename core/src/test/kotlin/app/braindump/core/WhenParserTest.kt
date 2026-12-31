@@ -14,7 +14,7 @@ class WhenParserTest {
 
     private fun found(text: String, loose: Boolean = false, at: LocalDateTime = now) = WhenParser(at).find(text, loose)
     private fun show(text: String, loose: Boolean = false): String = found(text, loose).run {
-        listOfNotNull(date?.let { "+${it.toEpochDay() - today.toEpochDay()}" }, time?.let(WhenText::time), part, lead, "[$rest]").joinToString(" ")
+        listOfNotNull(date?.let { "+${it.toEpochDay() - today.toEpochDay()}" }, WhenText.times(Item("", time = time, end = end)), part, lead, "[$rest]").joinToString(" ")
     }
 
     @Test
@@ -53,7 +53,7 @@ class WhenParserTest {
     @Test
     fun `reads things that repeat`() {
         fun full(text: String) = found(text).let { f ->
-            WhenText.full(Item("x", date = f.date, time = f.time, part = f.part, lead = f.lead, repeat = f.repeat), today) + " [${f.rest}]"
+            WhenText.full(Item("x", date = f.date, time = f.time, end = f.end, part = f.part, lead = f.lead, repeat = f.repeat), today) + " [${f.rest}]"
         }
         for ((text, expected) in mapOf(
             "Every year on this day for the next 5 years is my birthdays" to "Today, every year until 2032 [my birthdays]",
@@ -101,10 +101,51 @@ class WhenParserTest {
             "lunch at 12" to "12:00 [lunch]",
             "train at five" to "5:00 [train]",
             "train at 1830" to "6:30 pm [train]",
-            "party 7-9pm" to "7:00 pm [party 7-9pm]",
-            "party 11-2pm" to "11:00 [party 11-2pm]",
+            "party 7-9pm" to "7:00 pm to 9:00 pm [party]",
+            "party 11-2pm" to "11:00 to 2:00 pm [party]",
             "bus 745am" to "7:45 am [bus]",
         )) assertEquals(text, expected, show(text))
+    }
+
+    @Test
+    fun `reads a start and an end`() {
+        for ((text, expected) in mapOf(
+            "I want to learn a new skill tomorrow 5am to 10am." to "+1 5:00 am to 10:00 am [I want to learn a new skill]",
+            "swim from 5 to 7" to "5:00 to 7:00 [swim]",
+            "swim from 5 to 7 tonight" to "+0 5:00 pm to 7:00 pm [swim]",
+            "swim between 5 and 7pm" to "5:00 pm to 7:00 pm [swim]",
+            "swim 5pm till 7" to "5:00 pm to 7:00 pm [swim]",
+            "camp 10am-2" to "10:00 am to 2:00 pm [camp]",
+            "party 8pm to midnight" to "8:00 pm to 12:00 am [party]",
+            "class 9:30 - 11:15" to "9:30 to 11:15 [class]",
+            "class half 5 to 7" to "5:30 to 7:00 [class]",
+            "film 730pm to 9pm" to "7:30 pm to 9:00 pm [film]",
+            "shift 17:00-22:30" to "5:00 pm to 10:30 pm [shift]",
+            "judo every friday 5pm to 6pm" to "+2 5:00 pm to 6:00 pm [judo]",
+            // These only look like a start and an end.
+            "train at 10 to 6" to "5:50 [train]",
+            "train at 10 to 6pm" to "5:50 pm [train]",
+            "train at twenty to 8" to "7:40 [train]",
+            "swim moved from 5pm to 7pm" to "7:00 pm [swim moved]",
+            "swim is changed from 5 to 7" to "7:00 [swim is changed]",
+        )) assertEquals(text, expected, show(text))
+        for (text in listOf("book for 6 to 8 people", "chapter 4 to 6", "bring 3-5 pens", "between 5 and 10 quid", "read 10 to 15 pages")) {
+            assertTrue(text, found(text).isEmpty)
+        }
+        assertEquals("+1 6:00 to 8:00 []", show("tomorrow 6 to 8", loose = true))
+        assertEquals("5:50 []", show("10 to 6", loose = true))
+        assertEquals("[6 to 8 eggs]", show("6 to 8 eggs", loose = true))
+    }
+
+    @Test
+    fun `moving a start moves its end too`() {
+        val swim = Item("Swim", date = today, time = ClockTime(17, 0, true), end = ClockTime(19, 0, true))
+        assertEquals("Today 6:00 pm to 8:00 pm", WhenText.full(swim.shifted(60)!!, today))
+        assertEquals("Today 10:00 to 12:00", WhenText.full(swim.startingAt(ClockTime(10, 0, false)), today))
+        val unsure = swim.copy(time = ClockTime(11, 0, false), end = ClockTime(1, 30, false))
+        assertEquals("Today 11:00 to 1:30", WhenText.full(unsure, today))
+        assertEquals("Today 11:00 am to 1:30 pm", WhenText.full(unsure.sure(pm = false), today))
+        assertEquals("Today 11:00 pm to 1:30 am", WhenText.full(unsure.sure(pm = true), today))
     }
 
     @Test

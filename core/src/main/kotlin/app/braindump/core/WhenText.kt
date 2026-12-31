@@ -21,13 +21,16 @@ object WhenText {
         return "$hour:$minutes ${if (time.hour < 12) "am" else "pm"}"
     }
 
+    /** "5:00 am to 10:00 am", or just the start when nobody said an end. */
+    fun times(item: Item): String? = item.time?.let { start -> listOfNotNull(start, item.end).joinToString(" to ", transform = ::time) }
+
     /** "Tomorrow 6:30", "By Fri 15 Jan", "Tonight", "Today, every year until 2031", or null if the item has no date or time. */
     fun full(saved: Item, today: LocalDate): String? {
         if (!saved.hasWhen) return null
         val item = saved.on(today)
         val repeat = item.repeat?.let { repeats(it, item.part.takeIf { item.date == null }) }
         if (item.date == null && repeat != null) {
-            return listOfNotNull(repeat, item.time?.let(::time)).joinToString(" ").replaceFirstChar(Char::uppercase)
+            return listOfNotNull(repeat, times(item)).joinToString(" ").replaceFirstChar(Char::uppercase)
         }
         return listOfNotNull(once(item, today), repeat).joinToString(", ")
     }
@@ -55,7 +58,7 @@ object WhenText {
         val words = when {
             day == "Today" && item.time == null && item.part == "night" -> "Tonight"
             day == "Today" && item.time == null && item.part != null -> "This ${item.part}"
-            else -> listOfNotNull(day, item.time?.let(::time) ?: item.part).joinToString(" ")
+            else -> listOfNotNull(day, times(item) ?: item.part).joinToString(" ")
         }
         return item.lead?.let { "$it $words".replaceFirstChar(Char::uppercase) } ?: words
     }

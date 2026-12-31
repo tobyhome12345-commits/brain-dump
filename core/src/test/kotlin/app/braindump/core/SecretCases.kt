@@ -32,6 +32,8 @@ val SECRET = listOf(
     case("similar items", saved("R|Tennis with Ravi|1|16:00", "R|Tennis with Sam|3|16:00"), "tennis with sam is gonna be sunday instead", "1=", "2>R|Tennis with Sam|4|16:00"),
     case("moved", saved("R|Haircut|5|-", "T|Hoover the car|-|-"), "haircut isnt on monday, its 2 weeks from now at 5pm", "1>R|Haircut|14|17:00", "2="),
     case("moved", saved(), "cake sale a week from friday at 10am. bring tins tomorrow", "R|Cake sale|9|10:00", "R|Bring tins|1|-"),
+    case("start and end", saved("T|Water the ferns|-|-"), "chess club thursday between 4 and half 5pm", "1=", "R|Chess club|1|16:00-17:30"),
+    case("start and end", saved("R|Band practice|4|15:00-17:00"), "band practice goes on til 6pm. get new strings", "1>R|Band practice|4|15:00-18:00", "T|Get new strings|-|-"),
     // Added for one sentence about two things, before writing it.
     case("two things", saved(), "make a banner today for sports day on friday", "R|Make a banner|0|-", "R|Sports day|2|-"),
     case("two things", saved("R|Swimming|4|-"), "write the intro tomorrow for my history report in 2 weeks", "1=", "R|Write the intro|1|-", "R|History report due|14|-"),

@@ -37,10 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.braindump.MainViewModel
 import app.braindump.R
-import app.braindump.core.ClockTime
 import app.braindump.core.Every
 import app.braindump.core.Item
 import app.braindump.core.WhenText
+import app.braindump.core.sure
 import app.braindump.data.AppData
 import app.braindump.data.Original
 
@@ -117,8 +117,8 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
             title = { Text("${item.text}: am or pm?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    for (choice in listOf(time.sure(pm = false), time.sure(pm = true))) {
-                        BigButton(WhenText.time(choice), { fixingTime = false; vm.edit(item.copy(time = choice)) })
+                    for (choice in listOf(item.sure(pm = false), item.sure(pm = true))) {
+                        BigButton(WhenText.times(choice).orEmpty(), { fixingTime = false; vm.edit(choice) })
                     }
                 }
             },
@@ -126,8 +126,6 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
         )
     }
 }
-
-fun ClockTime.sure(pm: Boolean) = ClockTime(hour % 12 + if (pm) 12 else 0, minute, true)
 
 @Composable
 private fun OriginalText(vm: MainViewModel, original: Original) {

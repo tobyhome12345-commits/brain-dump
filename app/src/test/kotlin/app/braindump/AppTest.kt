@@ -259,6 +259,10 @@ class AppTest {
         assertEquals("Dentist with Dr Patel|Tomorrow 6:30 pm", saved().first())
 
         tap("Dentist with Dr Patel")
+        tap("Add an end time")
+        tap("Use this time")
+        see("Until: 6:30 pm")
+        tap("Clear end time")
         tap("Clear date")
         tap("Clear time")
         ui.onNodeWithTag("edit-list").performTextReplacement("Teeth")
@@ -276,6 +280,27 @@ class AppTest {
         ui.onNodeWithTag("edit-text").performTextReplacement("Something else")
         tap("Cancel")
         assertEquals("Buy milk", saved().last())
+    }
+
+    @Test
+    fun `a start and an end both show, and can be edited`() {
+        open()
+        type("learn a new skill tomorrow 5am to 10am, swim from 5 to 7 tomorrow")
+        sortNow()
+        see("Added")
+        tap("Saved lists")
+        see("Tomorrow 5:00 am to 10:00 am")
+        see("Tomorrow 5:00 to 7:00")
+        screenshot("23-start-and-end")
+        tap("am or pm?")
+        tap("5:00 pm to 7:00 pm")
+        see("Tomorrow 5:00 pm to 7:00 pm")
+        tap("Tomorrow 5:00 am to 10:00 am")
+        see("Until: 10:00 am")
+        screenshot("24-edit-end")
+        tap("Clear end time")
+        tap("Save")
+        see("Tomorrow 5:00 am")
     }
 
     @Test
@@ -447,18 +472,18 @@ class AppTest {
         ui.onNodeWithText("Run AI tests").performScrollTo()
         screenshot("14-debug")
         tap("Run AI tests")
-        see("10 of 10 passed")
-        ui.onNodeWithText("10 of 10 passed").performScrollTo()
+        see("11 of 11 passed")
+        ui.onNodeWithText("11 of 11 passed").performScrollTo()
         screenshot("15-ai-tests")
         ui.onNodeWithText("Copy test results").performScrollTo().performClick()
-        assertTrue("10 of 10 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertTrue("11 of 11 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
 
         ai.mood = FakeAi.Mood.BROKEN
         ai.listsBroken = true
         ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
-        see("0 of 10 passed")
-        ui.onNodeWithText("0 of 10 passed").performScrollTo()
+        see("0 of 11 passed")
+        ui.onNodeWithText("0 of 11 passed").performScrollTo()
         screenshot("16-ai-tests-failing")
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
     }
