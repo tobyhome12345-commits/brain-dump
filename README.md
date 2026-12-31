@@ -2,6 +2,7 @@
 
 An Android app that sorts a messy ramble into lists that the AI makes up itself. The AI runs on the phone.
 There are no servers, accounts or ads; the internet is only used to download the AI model once.
+It reminds you about things with a date, and keeps everything on the phone.
 
 **[Download the latest APK](https://github.com/tobyhome12345-commits/brain-dump/releases/latest/download/brain-dump.apk)**
 
@@ -29,6 +30,29 @@ The result is saved straight away, with Undo for 8 seconds. Every original dump 
 After that, `Filer` asks the model a separate small question: which list does each new thing belong in? It uses a list that
 already exists or makes up a new one. There are no built-in lists, and vague names like "Tasks" are refused. The model only
 picks a name here, so it can't change the things themselves. If it fails, they stay saved without a list and are tried again later.
+
+## Reminders
+
+`core/Reminders.kt` decides who is reminded and when, with no Android in it. `remind/Alarms.kt` sets one alarm, for the soonest
+reminder, and works everything out again whenever something saved, the settings, the clock or the time zone changes, and after a
+restart or an app update.
+
+- Each time something happens gets one reminder. What was sent is written down before it's shown, so it can't come twice.
+- It uses `setAlarmClock`, the only kind of alarm Android never delays. That shows a small alarm icon in the status bar.
+  The other exact kind can only go off [once every 9 minutes](https://developer.android.com/training/monitoring-device-state/doze-standby) while the phone is asleep.
+- `USE_EXACT_ALARM` is allowed as soon as the app is installed. Google Play limits it to calendar and alarm apps, but this isn't in the Play Store.
+- Until the first unlock after a restart, the saved lists can't be read. Only the times of the next reminders are kept outside them,
+  so a "You have a reminder" stand-in shows until then.
+- Samsung [puts apps to sleep](https://developer.samsung.com/mobile/app-management.html) after about 3 days without use, which restricts their alarms.
+  Apps can't check that list, so the Reminders check screen shows the steps and opens the page.
+
+`ci/reminders.py` checks all this on an Android emulator: app closed, phone asleep, restarted, still locked, app updated, clock and time zone changed.
+An emulator isn't a Samsung phone, so Samsung's own battery rules can only be tested on one.
+
+## Backup
+
+Settings > Save a backup writes the saved things, original dumps, draft and reminder settings as JSON to a file the person picks.
+`data/Backup.kt` checks a file completely before anything is replaced, and loading can be taken back until the app closes.
 
 ## Code
 
