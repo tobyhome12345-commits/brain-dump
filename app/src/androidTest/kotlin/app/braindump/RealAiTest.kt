@@ -68,6 +68,10 @@ class RealAiTest {
             dump("Dentist 6:30 later today", "real-3-added")
             dump("No dentist today, moved to tomorrow", "real-4-updated")
 
+            waitFor(10) { services.store.data.value.saved.none { it.list == null } }
+            Log.i("RealAiTest", "LISTS ${services.store.data.value.saved.map { it.text to it.list }}")
+            ui.onNodeWithText("Saved lists").performClick()
+            deviceScreenshot("real-6-lists")
             val data = services.store.data.value
             Log.i("RealAiTest", "DEBUG ${data.debug}")
             val item = data.saved.single()

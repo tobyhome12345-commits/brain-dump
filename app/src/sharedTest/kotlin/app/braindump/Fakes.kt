@@ -3,6 +3,7 @@ package app.braindump
 import android.net.Uri
 import app.braindump.ai.PhoneAi
 import app.braindump.core.AiRequest
+import app.braindump.core.Filer
 import app.braindump.core.TextSplitter
 import app.braindump.data.Store
 import app.braindump.model.DEFAULT_MODEL
@@ -21,6 +22,8 @@ class FakeAi(private val store: Store) : PhoneAi {
     var mood = Mood.GOOD
     var calls = 0
     var stopped = false
+    var listCalls = 0
+    var listsBroken = false
 
     override suspend fun prepare(model: InstalledModel) = store.update {
         it.copy(debug = it.debug.copy(backend = if (it.debug.useCpu) "CPU" else "GPU", loadMs = 4_200))
@@ -29,15 +32,16 @@ class FakeAi(private val store: Store) : PhoneAi {
     override suspend fun unload() = store.update { it.copy(debug = it.debug.copy(backend = null)) }
 
     override suspend fun generate(request: AiRequest, attempt: Int): String {
+        if (request.system == Filer.SYSTEM) return makeLists(request.user)
         calls++
         val note = request.user.substringAfter("Note:\n").substringBefore("\n\nYour last reply")
         check(note.length <= TextSplitter.MAX_PART)
-        val saved = Regex("(?m)^(\\d+)\\. (.+) \\(").findAll(request.user.substringBefore("Note:")).map { it.groupValues[1] to it.groupValues[2] }.toList()
+        val saved = Regex("(?m)^(\\d+)\\. (.+?)(?: \\(.*\\))?$").findAll(request.user.substringBefore("Note:")).map { it.groupValues[1] to it.groupValues[2] }.toList()
         return when (mood) {
             Mood.GOOD -> sort(note, saved)
             Mood.BROKEN -> "Sure! Here are your actions: {\"actions\":["
             Mood.BROKEN_ONCE -> if (attempt == 0) "{\"actions\":" else sort(note, saved)
-            Mood.MAKES_THINGS_UP -> reply(listOf(add("Walk the elephant at 7:30", "todo")))
+            Mood.MAKES_THINGS_UP -> reply(listOf(add("Walk the elephant at 7:30")))
             Mood.CRASHES -> throw IllegalStateException("Fake engine failure")
             Mood.NEVER_FINISHES -> try {
                 awaitCancellation()
@@ -55,13 +59,31 @@ class FakeAi(private val store: Store) : PhoneAi {
         if (about != null && "cancelled" in note) return reply(listOf("""{"says":"$note","do":"REMOVE","id":${about.first}}"""))
         return reply(
             note.split(Regex("[.,\n]")).map { it.trim().replace("\"", "") }.filter { it.isNotEmpty() && !it.startsWith("um") }.map { line ->
-                add(line, if (listOf("what if", "maybe", "idea").any(line::startsWith)) "idea" else "todo")
+                val changed = saved.find { line.endsWith(" now") && it.second in line }
+                if (changed == null) add(line) else """{"says":"$line","do":"UPDATE","id":${changed.first},"text":"${changed.second}","when":"$line"}"""
             },
         )
     }
 
-    private fun add(line: String, list: String) = """{"says":"$line","do":"ADD","text":"$line","list":"$list","when":""}"""
+    private fun makeLists(question: String): String {
+        listCalls++
+        if (listsBroken) return "{"
+        return Regex("(?m)^(\\d+)\\. (.+)$").findAll(question.substringAfter("New things:")).joinToString(",", "{", "}") { match ->
+            val (number, thing) = match.destructured
+            val list = LISTS.entries.find { (words, _) -> Regex(words, RegexOption.IGNORE_CASE).containsMatchIn(thing) }?.value ?: "Bits and bobs"
+            """"$number":{"thing":"$thing","list":"$list"}"""
+        }
+    }
+
+    private fun add(line: String) = """{"says":"$line","do":"ADD","text":"$line","when":""}"""
     private fun reply(actions: List<String>) = """{"actions":[${actions.joinToString(",")}]}"""
+
+    private companion object {
+        val LISTS = mapOf(
+            "dentist|optomatrist|vet" to "Health", "\\bbins?\\b|plate" to "Chores", "birthday" to "Birthdays", "homework|form" to "School",
+            "\\bbuy\\b" to "Shopping", "comic|juggle|game" to "Making things", "swim|judo" to "Sport",
+        )
+    }
 }
 
 class FakeModels(start: ModelState = READY) : Models {

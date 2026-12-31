@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -42,10 +43,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.braindump.MainViewModel
-import app.braindump.core.Category
 import app.braindump.core.ClockTime
 import app.braindump.core.Item
 import app.braindump.core.WhenText
+import app.braindump.core.on
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -53,8 +54,8 @@ import java.time.ZoneOffset
 /** Edit one saved item: its words, date, time and list. Nothing changes until Save. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditItemDialog(vm: MainViewModel, item: Item, onClose: () -> Unit) {
-    var edited by remember(item.id) { mutableStateOf(item) }
+fun EditItemDialog(vm: MainViewModel, item: Item, lists: List<String>, onClose: () -> Unit) {
+    var edited by remember(item.id) { mutableStateOf(item.on(vm.today)) }
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
 
@@ -84,19 +85,33 @@ fun EditItemDialog(vm: MainViewModel, item: Item, onClose: () -> Unit) {
                         SecondButton("${WhenText.time(time)} pm", { edited = edited.copy(time = time.sure(pm = true)) }, Modifier.weight(1f))
                     }
                 }
+                edited.repeat?.let { repeat ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet("Repeats ${WhenText.repeats(repeat, edited.part.takeIf { edited.date == null })}", Modifier.weight(1f))
+                        TextButton({ edited = edited.copy(repeat = null).withoutLooseLead() }) { Text("Stop repeating", fontSize = 16.sp) }
+                    }
+                }
+                OutlinedTextField(
+                    value = edited.list.orEmpty(),
+                    onValueChange = { edited = edited.copy(list = it) },
+                    modifier = Modifier.fillMaxWidth().testTag("edit-list"),
+                    label = { Text("List") },
+                    supportingText = { Text("Leave it empty and the AI picks one") },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 19.sp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    shape = RoundedCornerShape(16.dp),
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (category in Category.entries) {
-                        val here = if (edited.hasWhen) Category.REMINDER else edited.category
+                    for (list in lists) {
                         FilterChip(
-                            selected = category == here,
-                            onClick = { edited = edited.copy(category = category) },
-                            enabled = !edited.hasWhen || category == Category.REMINDER,
-                            label = { Text(category.title, fontSize = 17.sp) },
+                            selected = list == edited.list,
+                            onClick = { edited = edited.copy(list = list) },
+                            label = { Text(list, fontSize = 17.sp) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
-                if (edited.hasWhen) Quiet("Things with a date or time always live in Reminders.")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SecondButton("Cancel", onClose, Modifier.weight(1f))
                     BigButton("Save", { if (edited.text.isNotBlank()) { vm.edit(edited); onClose() } }, Modifier.weight(1.4f))
@@ -104,7 +119,11 @@ fun EditItemDialog(vm: MainViewModel, item: Item, onClose: () -> Unit) {
             }
         }
     }
-    if (pickingDate) PickDate(edited.date ?: vm.today, { pickingDate = false }) { edited = edited.copy(date = it) }
+    if (pickingDate) PickDate(edited.date ?: vm.today, { pickingDate = false }) { date ->
+        // Moving something that is every Friday to a Thursday makes it every Thursday.
+        val repeat = edited.repeat?.let { if (it.days.size == 1) it.copy(days = setOf(date.dayOfWeek.value)) else it }
+        edited = edited.copy(date = date, repeat = repeat)
+    }
     if (pickingTime) PickTime(edited.time, { pickingTime = false }) { edited = edited.copy(time = it, part = null) }
 }
 

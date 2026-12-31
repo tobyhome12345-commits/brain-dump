@@ -11,7 +11,7 @@ object Matcher {
         "a an the to of for and or in on at by with from about into is are was were be been it its this that these those my me i im ive " +
             "you your we were our us he she they them his her their do does did done have has had need needs want wants gotta got get gets " +
             "getting go going gonna um uh er ok okay so oh yeah yep lol haha hmm like just really kinda maybe perhaps also but then if what " +
-            "how please pls thanks remember forget dont don't remind reminder idea thing stuff will would could should can there as up out " +
+            "how please pls thanks remember forget dont don't remind reminder idea thing stuff every each yearly annually will would could should can there as up out " +
             "there's theres bit some any all too both w hey right well yes"
         ).split(" ").toSet()
 
@@ -21,7 +21,7 @@ object Matcher {
             "rescheduled rearranged rearrange postponed postpone delayed delay pushed push pushing back forward cancelled canceled cancel " +
             "cancelling off called no not nope nah never nvm mind cant cannot wont isnt aint wait sorry make making same " +
             "earlier later sooner anymore longer happening bother scrap skip drop dropped delete remove ditch doing keep correction " +
-            "meant mean update updated new date time day hour hours minutes mins days weeks half"
+            "meant mean update updated new date time day hour hours minutes mins days weeks months years half"
         ).split(" ").toSet()
 
     /** Too common to tell two things apart: "vet" and "vet appointment" are the same thing. */
@@ -94,15 +94,13 @@ object Matcher {
     private fun exact(text: String) = NoteWords.tokens(text).filter { it !in articles }.map(::stem).toSet()
 
     private val leadIn = Regex(
-        "^(?:(?:um+|oh|ok|so|and|also|plus)\\s+)*(?:i\\s+)?(?:(?:really\\s+)?(?:need|have|got|want)\\s+to|gotta|remember\\s+to|(?:dont|don['’]t)\\s+forget\\s+to)\\s+(?=\\w)",
+        "^(?:(?:um+|oh|ok|so|and|also|plus)\\s+)*(?:i\\s+)?(?:(?:really\\s+)?(?:need|have|got|want)\\s+to|gotta|should|must|remember\\s+to|(?:dont|don['’]t)\\s+forget\\s+to)\\s+(?=\\w)",
         RegexOption.IGNORE_CASE,
     )
-    private val ideaWords = Regex("^(?:what\\s+if|maybe|idea|imagine|i\\s+wonder|would\\s+be\\s+cool)\\b", RegexOption.IGNORE_CASE)
     private val amount = Regex("(?<![\\d:.£$])\\b(\\d{1,4})\\s+(\\p{L}+)")
 
     /** "i need to find my sticks" -> "find my sticks" */
     fun withoutLeadIn(words: String) = words.replace(leadIn, "")
-    fun soundsLikeIdea(words: String) = ideaWords.containsMatchIn(words)
 
     /** Copies "12 eggs" from [says] into "Buy eggs" or "Buy 6 eggs". Only for words the item already has. */
     fun withAmounts(text: String, says: String): String = amount.findAll(says).fold(text) { left, match ->
@@ -124,6 +122,42 @@ object Matcher {
         if (parts.size < 2 || parts.none(::isAbout)) return emptyList()
         // "no dentist today, moved to tomorrow": the second part names nothing, so it belongs to the first.
         return parts.filter { naming(it).isNotEmpty() && !isAbout(it) }
+    }
+
+    private val clauseEnd = Regex("\\s*(?:[,;.](?!\\d)|&|\\b(?:and|but|also|plus|then)\\b)[\\s,]*(?:(?:also|and|then|plus|but)\\b\\s*)*", RegexOption.IGNORE_CASE)
+
+    /** Words that need a "what": "starts Friday and ends Sunday" is one thing. */
+    private val needsMore = "start starts end ends finish finishes begin begins leave leaves back return returns arrive arrives open opens close closes".split(" ").toSet()
+
+    /**
+     * Takes apart one new thing that is really several: "bins tomorrow and tonight but the truck comes in 3 days" is two
+     * bin reminders and a truck. Only splits where each piece has its own day, so ordinary "and"s are left alone.
+     */
+    fun severalDays(add: Action.Add, parser: WhenParser): List<Action.Add> {
+        if ((parser.find(add.says).repeat?.days?.size ?: 0) > 1) return listOf(add)
+        class Piece(val words: String, val times: MutableList<FoundWhen>)
+        val pieces = mutableListOf<Piece>()
+        for (clause in add.says.split(clauseEnd).map { it.trim() }.filter { it.isNotEmpty() }) {
+            val found = parser.find(clause)
+            val named = naming(found.rest).any { it !in needsMore }
+            if (!named && naming(found.rest).isNotEmpty()) return listOf(add)
+            when {
+                found.date == null -> if (named && pieces.isEmpty()) pieces += Piece(found.rest, mutableListOf())
+                !named -> pieces.lastOrNull()?.times?.add(found) ?: return listOf(add)
+                pieces.lastOrNull()?.times?.isEmpty() == true -> return listOf(add)
+                else -> pieces += Piece(found.rest, mutableListOf(found))
+            }
+        }
+        if (pieces.sumOf { it.times.distinctBy { time -> time.date }.size } < 2 || pieces.any { it.times.isEmpty() }) return listOf(add)
+        return pieces.flatMap { piece ->
+            val same = naming(parser.find(add.text).rest).let { own -> own.size == naming(piece.words).size && own.all { w -> naming(piece.words).any { sameWord(w, it) } } }
+            // "Saturday and Sunday at 10" is 10 on both days.
+            val shared = piece.times.last()
+            piece.times.map { time ->
+                val whole = if (time.time == null && time.part == null) time.copy(time = shared.time, part = shared.part.takeIf { piece.times.size == 1 }) else time
+                Action.Add(piece.words, if (same) add.text else "", "", whole)
+            }
+        }
     }
 
     /** True when each side names something the other doesn't. */

@@ -43,6 +43,40 @@ class WhenParserTest {
     }
 
     @Test
+    fun `reads things that repeat`() {
+        fun full(text: String) = found(text).let { f ->
+            WhenText.full(Item("x", date = f.date, time = f.time, part = f.part, lead = f.lead, repeat = f.repeat), today) + " [${f.rest}]"
+        }
+        for ((text, expected) in mapOf(
+            "Every year on this day for the next 5 years is my birthdays" to "Today, every year until 2032 [my birthdays]",
+            "swim every friday" to "Fri 15 Jan, every Friday [swim]",
+            "put bins out every wednesday night" to "Tonight, every Wednesday [put bins out]",
+            "practise 20 mins every day" to "Every day [practise 20 mins]",
+            "practise every day at 4pm" to "Every day 4:00 pm [practise]",
+            "brush teeth every night" to "Every night [brush teeth]",
+            "judo every mon and thurs 6pm" to "Tomorrow 6:00 pm, every Monday and Thursday [judo]",
+            "change sheets every 2 weeks" to "Every 2 weeks [change sheets]",
+            "swim every other friday" to "Fri 15 Jan, every other Friday [swim]",
+            "nans birthday is 4th march every year" to "Thu 4 Mar, every year [nans birthday]",
+            "swim every friday until the 5th of march" to "Fri 15 Jan, every Friday until 5 Mar 2027 [swim]",
+        )) assertEquals(text, expected, full(text))
+    }
+
+    @Test
+    fun `repeating things move on by themselves`() {
+        fun date(text: String, on: LocalDate) = found(text).let { Item("x", date = it.date, repeat = it.repeat).on(on).date }
+        assertEquals(LocalDate.of(2028, 1, 13), date("birthday every year on this day", LocalDate.of(2027, 1, 14)))
+        assertEquals(LocalDate.of(2027, 1, 22), date("swim every friday", LocalDate.of(2027, 1, 16)))
+        assertEquals(LocalDate.of(2027, 1, 18), date("judo every mon and thurs", LocalDate.of(2027, 1, 15)))
+        assertEquals(LocalDate.of(2027, 1, 29), date("swim every other friday", LocalDate.of(2027, 1, 16)))
+        // It ended, so it stays on the last one.
+        assertEquals(LocalDate.of(2032, 1, 13), date("birthday every year on this day for the next 5 years", LocalDate.of(2040, 1, 1)))
+        val monthEnd = Item("x", date = LocalDate.of(2027, 1, 31), repeat = Repeat(Every.MONTH))
+        assertEquals(LocalDate.of(2027, 2, 28), monthEnd.on(LocalDate.of(2027, 2, 10)).date)
+        assertEquals(LocalDate.of(2027, 3, 31), monthEnd.on(LocalDate.of(2027, 3, 10)).date)
+    }
+
+    @Test
     fun `reads times and never guesses am or pm`() {
         for ((text, expected) in mapOf(
             "Dentist 6:30 later today" to "+0 6:30 [Dentist]",
@@ -68,7 +102,7 @@ class WhenParserTest {
     @Test
     fun `leaves other numbers and words alone`() {
         for (text in listOf(
-            "buy 12 eggs", "run 5 miles", "bring 3 quid", "movie night", "bin night", "practise 20 mins every day", "swim every friday",
+            "buy 12 eggs", "run 5 miles", "bring 3 quid", "movie night", "bin night", 
             "library books were due last friday", "marathon may be fun", "sat down", "chapter 4 to 6", "call 07700 900123", "costs £4.50", "25% off",
             "look at 5 houses each", "meet at 4 or 5", "lie in the sun", "sun cream", "2nd floor window",
         )) {
@@ -104,12 +138,12 @@ class WhenParserTest {
 
     @Test
     fun `later and earlier move a saved time`() {
-        val item = Item(Category.REMINDER, "Swim", date = today, time = ClockTime(23, 30, true))
+        val item = Item("Swim", date = today, time = ClockTime(23, 30, true))
         assertEquals(60L, found("an hour later").shiftMinutes)
         assertEquals(today.plusDays(1), item.shifted(60)!!.date)
         assertEquals(ClockTime(23, 0, true), item.shifted(found("half an hour earlier").shiftMinutes!!)!!.time)
         assertEquals(today.plusDays(7), item.shifted(found("pushed back a week").shiftMinutes!!)!!.date)
-        assertNull(Item(Category.TODO, "Swim").shifted(60))
+        assertNull(Item("Swim").shifted(60))
     }
 
     @Test
@@ -128,19 +162,19 @@ class WhenParserTest {
 
     @Test
     fun `shown as today and tomorrow, and changes as days pass`() {
-        val item = Item(Category.REMINDER, "Dentist", date = today.plusDays(1), time = ClockTime(6, 30, false))
+        val item = Item("Dentist", date = today.plusDays(1), time = ClockTime(6, 30, false))
         assertEquals("Tomorrow 6:30", WhenText.full(item, today))
         assertEquals("Today 6:30", WhenText.full(item, today.plusDays(1)))
         assertEquals("Yesterday 6:30", WhenText.full(item, today.plusDays(2)))
         assertEquals("Thu 14 Jan 6:30", WhenText.full(item, today.plusDays(5)))
         assertEquals("By Thu 14 Jan 6:30", WhenText.full(item.copy(lead = "by"), today.minusDays(1)))
-        assertEquals("Tonight", WhenText.full(Item(Category.REMINDER, "Bins", date = today, part = "night"), today))
-        assertNull(WhenText.full(Item(Category.TODO, "Bins"), today))
+        assertEquals("Tonight", WhenText.full(Item("Bins", date = today, part = "night"), today))
+        assertNull(WhenText.full(Item("Bins"), today))
     }
 
     @Test
     fun `soonest first`() {
-        fun at(days: Long?, time: ClockTime?) = Item(Category.REMINDER, "$days $time", date = days?.let(today::plusDays), time = time)
+        fun at(days: Long?, time: ClockTime?) = Item("$days $time", date = days?.let(today::plusDays), time = time)
         val order = listOf(
             at(0, ClockTime(9, 0, false)), at(0, ClockTime(4, 0, false)), at(0, ClockTime(18, 0, true)), at(0, null),
             at(1, ClockTime(8, 0, true)), at(3, null), at(null, ClockTime(5, 0, true)), at(null, null),

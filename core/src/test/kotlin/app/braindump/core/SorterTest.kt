@@ -21,8 +21,8 @@ class SorterTest {
         }
     }
 
-    private fun add(says: String, text: String = says, list: String = "todo", time: String = "") =
-        """{"says":"$says","do":"ADD","text":"$text","list":"$list","when":"$time"}"""
+    private fun add(says: String, text: String = says, time: String = "") =
+        """{"says":"$says","do":"ADD","text":"$text","when":"$time"}"""
     private fun update(id: Int, says: String, text: String, time: String = "") =
         """{"says":"$says","do":"UPDATE","id":$id,"text":"$text","when":"$time"}"""
     private fun remove(id: Int, says: String) = """{"says":"$says","do":"REMOVE","id":$id}"""
@@ -36,9 +36,9 @@ class SorterTest {
 
     private fun show(items: List<Item>) = items.map(AiCaseRunner::show)
 
-    private val mia = Item(Category.REMINDER, "Dentist for Mia", id = "mia", date = today.plusDays(1), time = ClockTime(10, 0, true), changedAt = 1)
-    private val leo = Item(Category.REMINDER, "Dentist for Leo", id = "leo", date = today.plusDays(2), time = ClockTime(15, 0, true), changedAt = 2)
-    private val milk = Item(Category.TODO, "Buy milk", id = "milk", changedAt = 3)
+    private val mia = Item("Dentist for Mia", id = "mia", date = today.plusDays(1), time = ClockTime(10, 0, true), changedAt = 1)
+    private val leo = Item("Dentist for Leo", id = "leo", date = today.plusDays(2), time = ClockTime(15, 0, true), changedAt = 2)
+    private val milk = Item("Buy milk", id = "milk", changedAt = 3)
 
     @Test
     fun `an update changes only what was mentioned`() {
@@ -57,7 +57,7 @@ class SorterTest {
     @Test
     fun `when it isn't clear which one, nothing saved changes`() {
         val note = "the dentist moved to monday"
-        for (action in listOf(update(1, note, "Dentist", "monday"), add(note, "Dentist", "reminder", "monday"))) {
+        for (action in listOf(update(1, note, "Dentist", "monday"), add(note, "Dentist", "monday"))) {
             val items = sort(note, listOf(mia, leo), reply(action)).items
             assertEquals(listOf(mia, leo), items.take(2))
             assertEquals(3, items.size)
@@ -69,9 +69,9 @@ class SorterTest {
 
     @Test
     fun `sharing one word isn't enough to change something`() {
-        val english = Item(Category.TODO, "English homework", id = "e", changedAt = 1)
+        val english = Item("English homework", id = "e", changedAt = 1)
         val note = "maths homework is due monday now"
-        for (action in listOf(update(1, note, "English homework", "monday"), add(note, "Maths homework", "todo", "monday"))) {
+        for (action in listOf(update(1, note, "English homework", "monday"), add(note, "Maths homework", "monday"))) {
             val items = sort(note, listOf(english), reply(action)).items
             assertEquals(english, items.first())
             assertEquals(2, items.size)
@@ -102,12 +102,12 @@ class SorterTest {
 
     @Test
     fun `a second task can't disappear inside an update`() {
-        val lesson = Item(Category.REMINDER, "Drum lesson", id = "d", date = today, time = ClockTime(16, 0, true), changedAt = 5)
+        val lesson = Item("Drum lesson", id = "d", date = today, time = ClockTime(16, 0, true), changedAt = 5)
         val note = "drum lesson is friday now and need to find my sticks"
         val glued = reply(update(1, note, "Drum lesson", "friday now and need to find my sticks"))
         val split = reply(update(1, "drum lesson is friday now", "Drum lesson", "friday"), add("need to find my sticks", "Find my sticks"))
-        assertEquals(listOf("R|Drum lesson|Fri 15 Jan 4:00 pm", "T|Find my sticks"), show(sort(note, listOf(lesson), split).items))
-        assertEquals(listOf("R|Drum lesson|Fri 15 Jan 4:00 pm", "T|Find my sticks"), show(sort(note, listOf(lesson), glued).items))
+        assertEquals(listOf("Drum lesson|Fri 15 Jan 4:00 pm", "Find my sticks"), show(sort(note, listOf(lesson), split).items))
+        assertEquals(listOf("Drum lesson|Fri 15 Jan 4:00 pm", "Find my sticks"), show(sort(note, listOf(lesson), glued).items))
         assertEquals(emptyList<String>(), Matcher.separateThings("cant do drum lesson today, and its moved to friday", lesson))
     }
 
@@ -116,14 +116,38 @@ class SorterTest {
         assertEquals("Buy 3 pens", Matcher.withAmounts("Buy pens", "make that 3 pens"))
         assertEquals("Buy 3 pens and 2 rulers", Matcher.withAmounts("Buy 5 pens and 2 rulers", "3 pens not 5"))
         assertEquals("Buy pens", Matcher.withAmounts("Buy pens", "in 3 days"))
-        val pens = Item(Category.TODO, "Buy pens", id = "p", changedAt = 1)
-        assertEquals(listOf("T|Buy 3 pens"), show(sort("make that 3 pens", listOf(pens), reply(update(1, "make that 3 pens", "Buy pens", "3 pens"))).items))
+        val pens = Item("Buy pens", id = "p", changedAt = 1)
+        assertEquals(listOf("Buy 3 pens"), show(sort("make that 3 pens", listOf(pens), reply(update(1, "make that 3 pens", "Buy pens", "3 pens"))).items))
+    }
+
+    @Test
+    fun `one thing on two days becomes two, and a different thing stays separate`() {
+        fun lines(note: String, vararg actions: String) = show(sort(note, emptyList(), reply(*actions)).items)
+        val bins = "i should take out the bins tomorrow and tonight but the bin truck comes in 3 days at 6am"
+        val expected = listOf("Take out the bins|Tomorrow", "Take out the bins|Tonight", "The bin truck comes|Sat 16 Jan 6:00 am")
+        assertEquals(expected, lines(bins, add(bins, "Take out the bins", time = "tomorrow")))
+        // The AI split it itself, but quoted the whole thing twice.
+        assertEquals(3, lines(bins, add(bins, "Take out the bins", time = "tomorrow and tonight"), add(bins, "Bin truck comes", time = "in 3 days at 6am")).size)
+        val football = "football on saturday and sunday at 10am"
+        assertEquals(listOf("Football|Sat 16 Jan 10:00 am", "Football|Sun 17 Jan 10:00 am"), lines(football, add(football, "Football", time = "saturday")))
+        for (one in listOf("fair starts friday and ends sunday", "mum and dads party is friday", "wash the car and hoover it on friday", "party not friday but saturday")) {
+            assertEquals(one, 1, lines(one, add(one)).size)
+        }
+    }
+
+    @Test
+    fun `moving something that repeats moves all of them`() {
+        val club = Item("Drama club", id = "c", date = today.plusDays(2), repeat = Repeat(Every.WEEK, days = setOf(5)), changedAt = 1)
+        assertEquals(
+            listOf("Drama club|Tomorrow, every Thursday"),
+            show(sort("drama club moved to thursday", listOf(club), reply(update(1, "drama club moved to thursday", "Drama club", "thursday"))).items),
+        )
     }
 
     @Test
     fun `an hour later moves the last thing`() {
-        val party = Item(Category.REMINDER, "Party", id = "p", date = today, time = ClockTime(18, 0, true), changedAt = 5)
-        assertEquals("R|Party|Today 7:00 pm", show(sort("make it an hour later", listOf(party), reply(update(1, "make it an hour later", "Party", "an hour later"))).items).single())
+        val party = Item("Party", id = "p", date = today, time = ClockTime(18, 0, true), changedAt = 5)
+        assertEquals("Party|Today 7:00 pm", show(sort("make it an hour later", listOf(party), reply(update(1, "make it an hour later", "Party", "an hour later"))).items).single())
     }
 
     @Test
@@ -138,7 +162,7 @@ class SorterTest {
 
     @Test
     fun `an item must make sense by itself`() {
-        val alone = reply(add("moved to tomorrow", "Moved to tomorrow", "reminder", "tomorrow"))
+        val alone = reply(add("moved to tomorrow", "Moved to tomorrow", "tomorrow"))
         assertThrows(BadReplyException::class.java) { sort("moved to tomorrow", emptyList(), alone, alone) }
     }
 
@@ -147,7 +171,7 @@ class SorterTest {
         val same = sort("buy milk", listOf(milk), reply(add("buy milk")))
         assertEquals(listOf(milk), same.items)
         assertEquals(listOf(ChangeKind.ALREADY_SAVED), same.changes.map { it.kind })
-        assertEquals(listOf("R|Buy milk|5:00 pm"), show(sort("buy milk at 5pm", listOf(milk), reply(add("buy milk at 5pm", "Buy milk", time = "5pm"))).items))
+        assertEquals(listOf("Buy milk|5:00 pm"), show(sort("buy milk at 5pm", listOf(milk), reply(add("buy milk at 5pm", "Buy milk", time = "5pm"))).items))
         // Ticked off things are finished, so the same thing can be added again.
         assertEquals(2, sort("buy milk", listOf(milk.copy(done = true)), reply(add("buy milk"))).items.size)
     }
@@ -155,14 +179,14 @@ class SorterTest {
     @Test
     fun `made up words never get saved`() {
         val result = sort("call nan", listOf(milk), reply(add("call nan", "Call nan about the urgent party", time = "friday")))
-        assertEquals(listOf("T|Buy milk", "T|Call nan"), show(result.items))
+        assertEquals(listOf("Buy milk", "Call nan"), show(result.items))
         // The AI going through the saved list as well is ignored.
         assertEquals(listOf(milk), sort("call nan", listOf(milk), reply(add("call nan"), remove(1, "buy milk"))).items.take(1))
     }
 
     @Test
     fun `details the AI drops are kept`() {
-        assertEquals(listOf("T|Text maya the new song list"), show(sort("text maya the new song list", emptyList(), reply(add("text maya the new song list", "Song list"))).items))
+        assertEquals(listOf("Text maya the new song list"), show(sort("text maya the new song list", emptyList(), reply(add("text maya the new song list", "Song list"))).items))
     }
 
     @Test
@@ -174,16 +198,16 @@ class SorterTest {
         for (broken in listOf(
             "", "Sure!", "[]", "null", "{\"actions\":[", """{"actions":[]}""", """{"actions":[{}]}""", """{"actions":["buy bread"]}""",
             """{"actions":[${add("buy bread")}],"extra":1}""", "$good Hope that helps!",
-            reply(add("buy bread", list = "shopping")), reply(add("buy bread").replace("ADD", "DELETE")),
-            reply(update(1, "buy bread", "Buy bread")), reply(remove(0, "buy bread")), reply(add("buy bread").replace("\"todo\"", "5")),
+            reply(add("buy bread").replace("\"when\"", "\"list\"")), reply(add("buy bread").replace("ADD", "DELETE")),
+            reply(update(1, "buy bread", "Buy bread")), reply(remove(0, "buy bread")), reply(add("buy bread").replace("\"when\":\"\"", "\"when\":5")),
         )) assertThrows(broken, BadReplyException::class.java) { sort("buy bread", emptyList(), broken, broken) }
     }
 
     @Test
     fun `it means the thing from the last dump`() {
-        val dinner = Item(Category.REMINDER, "Dinner", id = "d", date = today, time = ClockTime(18, 30, true), changedAt = 5)
+        val dinner = Item("Dinner", id = "d", date = today, time = ClockTime(18, 30, true), changedAt = 5)
         val saved = listOf(dinner, milk)
-        assertEquals("R|Dinner|Today 7:00 pm", show(sort("make it 7", saved, reply(update(1, "make it 7", "Dinner", "7"))).items).first())
+        assertEquals("Dinner|Today 7:00 pm", show(sort("make it 7", saved, reply(update(1, "make it 7", "Dinner", "7"))).items).first())
         // Two new things with times: it could be either, so neither changes.
         val two = listOf(dinner, leo.copy(changedAt = 5))
         assertEquals(two, sort("make it 7", two, reply(update(1, "make it 7", "Dinner", "7"))).items.take(2))
@@ -191,8 +215,8 @@ class SorterTest {
 
     @Test
     fun `at most 8 saved items are sent, related ones first`() {
-        val lots = (1..50).map { Item(Category.TODO, "Job number $it", id = "$it", changedAt = it.toLong()) }
-        val old = listOf(Item(Category.REMINDER, "Swimming lesson", id = "swim")) + lots
+        val lots = (1..50).map { Item("Job number $it", id = "$it", changedAt = it.toLong()) }
+        val old = listOf(Item("Swimming lesson", id = "swim")) + lots
         val picked = Matcher.candidates("swimmin moved to friday", old)
         assertEquals(8, picked.size)
         assertEquals("swim", picked.last().id)
@@ -202,8 +226,15 @@ class SorterTest {
 
     @Test
     fun `phrases the AI skipped are reported`() {
-        val result = sort("feeling tired. buy bread, need to charge my headphones", emptyList(), reply(add("buy bread")))
+        val result = sort("feeling tired. buy bread, need to charge my headphones", emptyList(), reply(add("buy bread")), "{}", "{}")
         assertEquals(listOf("feeling tired", "need to charge my headphones"), result.skipped)
+    }
+
+    @Test
+    fun `skipped phrases get a second look`() {
+        val result = sort("buy bread, tidy desk", emptyList(), reply(add("buy bread")), reply(add("tidy desk")))
+        assertEquals(listOf("Buy bread", "Tidy desk"), show(result.items))
+        assertEquals(emptyList<String>(), result.skipped)
     }
 
     @Test
@@ -235,9 +266,9 @@ class SorterTest {
 
     @Test
     fun `the tests themselves are well formed`() {
-        assertEquals(42, PRACTICE.size)
-        assertEquals(20, SECRET.size)
-        assertEquals(62, (PRACTICE + SECRET).map { it.dumps }.distinct().size)
+        assertEquals(64, PRACTICE.size)
+        assertEquals(32, SECRET.size)
+        assertEquals(96, (PRACTICE + SECRET).map { it.name }.distinct().size)
         // No test sentence is in the AI's instructions.
         val prompt = Prompt.SYSTEM.lowercase() + Prompt.EXAMPLES.joinToString(" ").lowercase()
         for (case in PRACTICE + SECRET) for (dump in case.dumps) assertFalse(dump, dump.lowercase() in prompt)

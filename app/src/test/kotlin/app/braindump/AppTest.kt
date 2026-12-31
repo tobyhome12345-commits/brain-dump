@@ -4,9 +4,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -94,8 +94,10 @@ class AppTest {
     }
 
     private fun saved(on: LocalDateTime = now) = store.data.value.saved.map { item ->
-        listOfNotNull("${item.category.name.first()}|${item.text}", WhenText.full(item, on.toLocalDate())).joinToString("|")
+        listOfNotNull(item.text, WhenText.full(item, on.toLocalDate())).joinToString("|")
     }
+    private fun lists() = store.data.value.saved.associate { it.text to it.list }
+    private fun waitForLists() = ui.waitUntil(5_000) { store.data.value.saved.none { it.list == null } }
     private fun clip() = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
         .primaryClip!!.getItemAt(0).text.toString()
     private fun sortNow() = tap("Sort it")
@@ -145,16 +147,16 @@ class AppTest {
         type(ramble)
         screenshot("05-typed")
         sortNow()
-        see("Added: Finish my maths homework")
+        see("Added to School: Finish my maths homework")
         screenshot("06-sorted-and-saved")
         assertEquals(ramble, store.data.value.originals.single().text)
         assertEquals("", store.data.value.draft)
         assertEquals(
-            listOf("T|Finish my maths homework", "T|Text sam back about the weekend", "I|What if i made a comic about a time travelling hamster", "R|Dentist|Tue 19 Jan 4:15"),
+            listOf("Finish my maths homework", "Text sam back about the weekend", "What if i made a comic about a time travelling hamster", "Dentist|Tue 19 Jan 4:15"),
             saved(),
         )
         ui.onNodeWithText("Add").performScrollTo().performClick()
-        assertEquals("T|Um hi so much to do", saved().last())
+        assertEquals("Um hi so much to do", saved().last())
         tap("Saved lists")
         screenshot("07-saved")
         ui.onNode(isToggleable() and hasContentDescription("Done: Finish my maths homework")).assertIsOff().performClick().assertIsOn()
@@ -171,13 +173,13 @@ class AppTest {
         open()
         type("Dentist 6:30 later today")
         sortNow()
-        see("Added: Dentist, today 6:30")
+        see("Added to Health: Dentist, today 6:30")
         val before = store.data.value
         type("No dentist today, moved to tomorrow")
         sortNow()
         see("Updated: Dentist, tomorrow 6:30")
         screenshot("08-updated-with-undo")
-        assertEquals(listOf("R|Dentist|Tomorrow 6:30"), saved())
+        assertEquals(listOf("Dentist|Tomorrow 6:30"), saved())
 
         tap("Undo")
         ui.waitForIdle()
@@ -208,13 +210,13 @@ class AppTest {
         open()
         type("buy milk")
         sortNow()
-        see("Added: Buy milk")
+        see("Added to Shopping: Buy milk")
         ShadowLooper.idleMainLooper(7, TimeUnit.SECONDS)
         ui.onNodeWithText("Undo").assertExists()
         ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
         ui.waitForIdle()
         ui.onNodeWithText("Undo").assertDoesNotExist()
-        assertEquals(listOf("T|Buy milk"), saved())
+        assertEquals(listOf("Buy milk"), saved())
     }
 
     @Test
@@ -240,12 +242,12 @@ class AppTest {
         screenshot("09-am-or-pm")
         tap("6:30 pm")
         ui.waitForIdle()
-        assertEquals(listOf("R|Dentist|Tomorrow 6:30 pm", "T|Buy milk"), saved())
+        assertEquals(listOf("Dentist|Tomorrow 6:30 pm", "Buy milk"), saved())
 
         tap("Dentist")
         ui.onNodeWithTag("edit-text").performTextReplacement("Dentist with Dr Patel")
         screenshot("10-edit")
-        ui.onAllNodesWithText("Ideas").assertCountEquals(2)
+        ui.onNodeWithTag("edit-list").assertTextContains("Health")
         tap("Date: Tomorrow")
         screenshot("11-pick-date")
         tap("Use this date")
@@ -254,31 +256,37 @@ class AppTest {
         tap("Use this time")
         tap("Save")
         ui.waitForIdle()
-        assertEquals("R|Dentist with Dr Patel|Tomorrow 6:30 pm", saved().first())
+        assertEquals("Dentist with Dr Patel|Tomorrow 6:30 pm", saved().first())
 
         tap("Dentist with Dr Patel")
         tap("Clear date")
         tap("Clear time")
-        ui.onAllNodesWithText("Ideas")[1].performClick()
+        ui.onNodeWithTag("edit-list").performTextReplacement("Teeth")
         tap("Save")
         ui.waitForIdle()
-        assertEquals("I|Dentist with Dr Patel", saved().first())
+        assertEquals("Dentist with Dr Patel", saved().first())
+        assertEquals("Teeth", lists()["Dentist with Dr Patel"])
+
+        tap("Dentist with Dr Patel")
+        ui.onNodeWithTag("edit-list").performTextReplacement("")
+        tap("Save")
+        ui.waitUntil(5_000) { lists()["Dentist with Dr Patel"] == "Health" }
 
         tap("Buy milk")
         ui.onNodeWithTag("edit-text").performTextReplacement("Something else")
         tap("Cancel")
-        assertEquals("T|Buy milk", saved().last())
+        assertEquals("Buy milk", saved().last())
     }
 
     @Test
-    fun `reminders are soonest first and today moves on at midnight`() {
+    fun `each list is soonest first and today moves on at midnight`() {
         open()
-        type("swim friday, party tomorrow, judo today")
+        type("swim friday, judo tomorrow, swim gala today")
         sortNow()
         see("Added")
         tap("Saved lists")
         fun top(text: String) = ui.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
-        assertTrue(top("Judo") < top("Party") && top("Party") < top("Swim"))
+        assertTrue(top("Swim gala") < top("Judo") && top("Judo") < top("Swim"))
         see("Tomorrow")
         now = now.plusDays(1)
         ApplicationProvider.getApplicationContext<Context>().sendBroadcast(Intent(Intent.ACTION_TIME_TICK))
@@ -309,8 +317,8 @@ class AppTest {
         open()
         assertEquals(
             listOf(
-                "R|Dentist|Mon 11 Jan 6:30", "R|No dentist today", "R|Moved to tomorrow", "R|Hand in form|By Fri 15 Jan",
-                "T|Buy milk", "I|Comic about a hamster", "R|Vet on friday",
+                "Dentist|Mon 11 Jan 6:30", "No dentist today", "Moved to tomorrow", "Hand in form|By Fri 15 Jan",
+                "Buy milk", "Comic about a hamster", "Vet on friday",
             ),
             saved(now.plusDays(100)),
         )
@@ -320,11 +328,95 @@ class AppTest {
         assertEquals("half a thought", data.draft)
         assertEquals(3, data.originals.size)
         assertTrue(File(file.path + ".v1-backup").readText().contains("Dentist 6:30 later today"))
+        waitForLists()
+        val filed = store.data.value.saved
         tap("Saved lists")
         screenshot("13-after-update-from-1.0")
         store.writeNow()
         open()
-        assertEquals(data.saved, store.data.value.saved)
+        assertEquals(filed, store.data.value.saved)
+    }
+
+    /** The kind of file version 1.1 wrote. The day is made up. */
+    @Test
+    fun `version 1_1 data loses the built-in lists and the birthday repeats`() {
+        now = LocalDateTime.of(2026, 9, 8, 20, 0)
+        val savedAt = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val birthday = "Every year on this day for the next 5 years is my birthdays"
+        file.writeText(
+            """{"version":2,"saved":[
+              {"category":"TODO","text":"$birthday","id":"a","changedAt":4},
+              {"category":"REMINDER","text":"Dentist","id":"b","date":"2026-09-09","time":{"hour":20,"minute":0,"sure":true},"changedAt":3},
+              {"category":"REMINDER","text":"Take out the bins","id":"c","date":"2026-09-08","part":"night","changedAt":2},
+              {"category":"IDEA","text":"Comic about a hamster","id":"d"},
+              {"category":"TODO","text":"Buy milk","done":true,"id":"e"}],
+              "originals":[{"text":"$birthday","savedAt":$savedAt,"id":"o1"}]}""",
+        )
+        open()
+        waitForLists()
+        assertEquals(
+            listOf("My birthdays|Today, every year until 2031", "Dentist|Tomorrow 8:00 pm", "Take out the bins|Tonight", "Comic about a hamster", "Buy milk"),
+            saved(),
+        )
+        assertEquals(listOf("Birthdays", "Health", "Chores", "Making things", "Shopping"), lists().values.toList())
+        assertTrue(File(file.path + ".v2-backup").readText().contains(birthday))
+        tap("Saved lists")
+        see("Today, every year until 2031")
+        for (old in listOf("To-dos", "Ideas", "Reminders")) ui.onNodeWithText(old).assertDoesNotExist()
+        // A birthday isn't a job.
+        ui.onNode(isToggleable() and hasContentDescription("Done: My birthdays")).assertDoesNotExist()
+        screenshot("20-after-update-from-1.1")
+        tap("My birthdays")
+        see("Repeats every year until 2031")
+        screenshot("21-edit-repeat")
+        tap("Stop repeating")
+        tap("Save")
+        ui.waitForIdle()
+        assertEquals("My birthdays|Today", saved().first())
+        assertEquals(1, store.data.value.originals.size)
+    }
+
+    @Test
+    fun `there are no lists until the AI makes some, and empty ones disappear`() {
+        open()
+        tap("Saved lists")
+        see("Nothing saved yet")
+        screenshot("22-no-lists-yet")
+        tap("Dump")
+        type("buy milk, vet friday")
+        sortNow()
+        see("Added to Health: Vet")
+        tap("Saved lists")
+        ui.onNodeWithText("Shopping").assertExists()
+        ui.onNodeWithContentDescription("Delete Buy milk").performClick()
+        ui.onNodeWithText("Shopping").assertDoesNotExist()
+    }
+
+    @Test
+    fun `things are saved even if the lists fail, and get one next time`() {
+        open()
+        ai.listsBroken = true
+        type("buy milk")
+        sortNow()
+        see("Added: Buy milk")
+        ui.waitForIdle()
+        tap("Saved lists")
+        ui.onNodeWithText("Buy milk").assertExists()
+        assertEquals(mapOf<String, String?>("Buy milk" to null), lists())
+        open()
+        waitForLists()
+        assertEquals("Shopping", lists()["Buy milk"])
+    }
+
+    @Test
+    fun `ticking a repeating thing moves it to the next time`() {
+        open()
+        type("swim every friday at 5pm")
+        sortNow()
+        see("Added to Sport: Swim, Fri 15 Jan 5:00 pm, every Friday")
+        tap("Saved lists")
+        ui.onNode(isToggleable()).performClick().assertIsOff()
+        assertEquals(listOf("Swim|Fri 22 Jan 5:00 pm, every Friday"), saved())
     }
 
     @Test
@@ -333,7 +425,7 @@ class AppTest {
             """{"draft":"buy milk","review":{"original":"buy milk","items":[{"category":"TODO","text":"Buy oat milk","id":"x"}],"leftOut":["um"]}}""",
         )
         open()
-        assertEquals(listOf("T|Buy oat milk"), saved())
+        assertEquals(listOf("Buy oat milk"), saved())
         assertEquals("buy milk", store.data.value.originals.single().text)
         assertEquals("", store.data.value.draft)
     }
@@ -349,17 +441,18 @@ class AppTest {
         ui.onNodeWithText("Run AI tests").performScrollTo()
         screenshot("14-debug")
         tap("Run AI tests")
-        see("5 of 5 passed")
-        ui.onNodeWithText("5 of 5 passed").performScrollTo()
+        see("8 of 8 passed")
+        ui.onNodeWithText("8 of 8 passed").performScrollTo()
         screenshot("15-ai-tests")
         ui.onNodeWithText("Copy test results").performScrollTo().performClick()
-        assertTrue("5 of 5 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
+        assertTrue("8 of 8 passed" in clip() && "PASS: Dentist moved" in clip() && "\"do\":\"UPDATE\"" in clip())
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
 
         ai.mood = FakeAi.Mood.BROKEN
+        ai.listsBroken = true
         ui.onNodeWithText("Run AI tests again").performScrollTo().performClick()
-        see("0 of 5 passed")
-        ui.onNodeWithText("0 of 5 passed").performScrollTo()
+        see("0 of 8 passed")
+        ui.onNodeWithText("0 of 8 passed").performScrollTo()
         screenshot("16-ai-tests-failing")
         assertEquals(before, store.data.value.copy(debug = DebugInfo()))
     }
@@ -426,9 +519,9 @@ class AppTest {
     @Test
     fun `one broken reply is fixed by the retry`() {
         open(mood = FakeAi.Mood.BROKEN_ONCE)
-        type(ramble)
+        type("finish my maths homework")
         tap("Sort it")
-        see("Added: Finish my maths homework")
+        see("Added to School: Finish my maths homework")
         assertEquals(2, ai.calls)
     }
 

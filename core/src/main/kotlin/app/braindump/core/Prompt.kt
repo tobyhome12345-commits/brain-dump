@@ -8,7 +8,7 @@ object Prompt {
         You keep a person's list of saved things up to date. You get the saved things, each with a number, and a new messy note. Reply with a list of actions.
 
         Each action starts with "says": the exact part of the note it is about, copied word for word. Then "do" is one of:
-        - "ADD": something new. "text" is a short clear name for it. "list" is "todo" for jobs to do, "idea" for thoughts and things to maybe make or try, "reminder" for events, appointments and facts. "when" is the date and time words from the note.
+        - "ADD": something new. "text" is a short clear name for it. "when" is all the date and time words from the note, also ones like "every friday".
         - "UPDATE": the note changes a saved thing: moved, new time, new day, or different details. "id" is its number. "text" is its name. "when" is only the new date and time words.
         - "REMOVE": the note clearly says a saved thing is cancelled or not needed. "id" is its number.
 
@@ -26,24 +26,24 @@ object Prompt {
 
     /** Worked examples, sent as earlier chat turns so their words are less likely to leak into real replies. */
     val EXAMPLES: List<Pair<String, String>> = listOf(
-        question("(nothing yet)", "um choir on friday 6pm and sweep the shed, also what if i built a robot that waters cactuses") to reply(
-            """{"says":"choir on friday 6pm","do":"ADD","text":"Choir","list":"reminder","when":"friday 6pm"}""",
-            """{"says":"sweep the shed","do":"ADD","text":"Sweep the shed","list":"todo","when":""}""",
-            """{"says":"what if i built a robot that waters cactuses","do":"ADD","text":"Build a robot that waters cactuses","list":"idea","when":""}""",
+        question("(nothing yet)", "um choir on friday 6pm and sweep the shed every sunday, also what if i built a robot that waters cactuses") to reply(
+            """{"says":"choir on friday 6pm","do":"ADD","text":"Choir","when":"friday 6pm"}""",
+            """{"says":"sweep the shed every sunday","do":"ADD","text":"Sweep the shed","when":"every sunday"}""",
+            """{"says":"what if i built a robot that waters cactuses","do":"ADD","text":"Build a robot that waters cactuses","when":""}""",
         ),
-        question("1. Karate (reminder, Tomorrow 5:00 pm)\n2. Buy stamps (todo)", "karate isnt on tomorrow, its thursday instead and ask tariq for his notes") to reply(
+        question("1. Karate (Tomorrow 5:00 pm)\n2. Buy stamps", "karate isnt on tomorrow, its thursday instead and ask tariq for his notes") to reply(
             """{"says":"karate isnt on tomorrow, its thursday instead","do":"UPDATE","id":1,"text":"Karate","when":"thursday"}""",
-            """{"says":"ask tariq for his notes","do":"ADD","text":"Ask Tariq for his notes","list":"todo","when":""}""",
+            """{"says":"ask tariq for his notes","do":"ADD","text":"Ask Tariq for his notes","when":""}""",
         ),
-        question("1. Picnic (reminder, Sat 6 Mar 3:00 pm)\n2. Paint the fence (todo)", "picnics cancelled, paint the fence by sunday") to reply(
+        question("1. Picnic (Sat 6 Mar 3:00 pm)\n2. Paint the fence", "picnics cancelled, paint the fence by sunday") to reply(
             """{"says":"picnics cancelled","do":"REMOVE","id":1}""",
             """{"says":"paint the fence by sunday","do":"UPDATE","id":2,"text":"Paint the fence","when":"by sunday"}""",
         ),
-        question("1. Borrow Ana's drill (todo)\n2. Karate (reminder, Tomorrow 5:00 pm)", "actually its her ladder i need not the drill, and text omar the wifi password") to reply(
+        question("1. Borrow Ana's drill\n2. Karate (Tomorrow 5:00 pm)", "actually its her ladder i need not the drill, and text omar the wifi password") to reply(
             """{"says":"actually its her ladder i need not the drill","do":"UPDATE","id":1,"text":"Borrow Ana's ladder","when":""}""",
-            """{"says":"text omar the wifi password","do":"ADD","text":"Text Omar the wifi password","list":"todo","when":""}""",
+            """{"says":"text omar the wifi password","do":"ADD","text":"Text Omar the wifi password","when":""}""",
         ),
-        question("1. Choir (reminder, Fri 5 Mar 5:15 pm)\n2. Sweep the shed (todo)", "oh wait make it quarter to 6") to reply(
+        question("1. Choir (Fri 5 Mar 5:15 pm)\n2. Sweep the shed", "oh wait make it quarter to 6") to reply(
             """{"says":"oh wait make it quarter to 6","do":"UPDATE","id":1,"text":"Choir","when":"quarter to 6"}""",
         ),
     )
@@ -60,12 +60,7 @@ object Prompt {
     }
 
     private fun describe(item: Item, today: LocalDate): String {
-        val list = when (item.category) {
-            Category.TODO -> "todo"
-            Category.IDEA -> "idea"
-            Category.REMINDER -> "reminder"
-        }
-        return "${item.text.replace('\n', ' ')} (${listOfNotNull(list, WhenText.full(item, today)).joinToString(", ")})"
+        return item.text.replace('\n', ' ') + WhenText.full(item, today)?.let { " ($it)" }.orEmpty()
     }
 
     /** LiteRT-LM only lets the model write JSON that fits this, so it can't use a number that isn't in the list. */
@@ -78,7 +73,7 @@ object Prompt {
         }
         val id = "id" to """{"type":"integer","enum":[${(1..savedCount).joinToString(",")}]}"""
         val kinds = buildList {
-            add(action("ADD", listOf("text" to text, "list" to """{"type":"string","enum":["todo","idea","reminder"]}""", "when" to text)))
+            add(action("ADD", listOf("text" to text, "when" to text)))
             if (savedCount > 0) {
                 add(action("UPDATE", listOf(id, "text" to text, "when" to text)))
                 add(action("REMOVE", listOf(id)))

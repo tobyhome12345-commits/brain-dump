@@ -6,7 +6,7 @@ import java.time.LocalDateTime
  * One test for the AI: what is already saved, what gets dumped, and exactly what should be saved afterwards.
  *
  * Items are written `kind|text|day|time`:
- * - kind: T (to-do), I (idea), R (reminder)
+ * - kind: T, I or R. Left over from version 1.1, which had built-in To-dos, Ideas and Reminders lists. Not checked any more.
  * - text: ` ~ ` separates wordings that are equally right
  * - day: how many days after [NOW], or `-` for none. `*` adds a repeat: `2*fri`, `-*day`, `-*2week`, or `0*year/5` for 5 years
  * - time: `17:00` when am/pm is certain, `6:30?` when it isn't, a part of the day like `night`, or `-`

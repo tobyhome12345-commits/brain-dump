@@ -63,12 +63,12 @@ val PRACTICE = MUST_PASS + listOf(
     case("repeats", saved(), "change bed sheets every 2 weeks, tidy desk", "R|Change bed sheets|-*2week|-", "T|Tidy desk|-|-"),
     case("repeats", saved(), "judo every mon and thurs 6pm", "R|Judo|1*mon,thu|18:00"),
     case("two days", saved(), "water plants on thursday and saturday", "R|Water plants|1|-", "R|Water plants|3|-"),
-) + LIST_PRACTICE
+) + listPractice()
 
 private fun lists(saved: List<String>, dump: String?, lists: String, vararg expect: String) =
     AiCase(dump ?: saved.joinToString { it.split("|")[1] }, "lists", saved, listOfNotNull(dump), saved.indices.map { "${it + 1}=" } + expect, lists)
 
-val LIST_PRACTICE = listOf(
+private fun listPractice() = listOf(
     lists(saved("R|Dentist|1|-", "R|Doctor|5|-", "T|Feed the dog|-|-", "T|Wash the dog|-|-"), null, "Dentist + Doctor ; Feed the dog + Wash the dog"),
     lists(saved("T|Buy milk|-|-", "T|Buy bread|-|-", "T|Maths homework|-|-", "T|Science poster|-|-"), null, "Buy milk + Buy bread ; Maths homework + Science poster"),
     lists(saved("T|Buy eggs|-|-|Shopping", "T|Hoover stairs|-|-|Chores"), "buy cheese", "Buy cheese>Shopping", "T|Buy cheese|-|-"),

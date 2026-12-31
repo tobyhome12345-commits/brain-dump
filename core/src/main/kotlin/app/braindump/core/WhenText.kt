@@ -21,9 +21,36 @@ object WhenText {
         return "$hour:$minutes ${if (time.hour < 12) "am" else "pm"}"
     }
 
-    /** "Tomorrow 6:30", "By Fri 15 Jan", "Tonight", or null if the item has no date or time. */
-    fun full(item: Item, today: LocalDate): String? {
-        if (!item.hasWhen) return null
+    /** "Tomorrow 6:30", "By Fri 15 Jan", "Tonight", "Today, every year until 2031", or null if the item has no date or time. */
+    fun full(saved: Item, today: LocalDate): String? {
+        if (!saved.hasWhen) return null
+        val item = saved.on(today)
+        val repeat = item.repeat?.let { repeats(it, item.part.takeIf { item.date == null }) }
+        if (item.date == null && repeat != null) {
+            return listOfNotNull(repeat, item.time?.let(::time)).joinToString(" ").replaceFirstChar(Char::uppercase)
+        }
+        return listOfNotNull(once(item, today), repeat).joinToString(", ")
+    }
+
+    /** "every 2 weeks", "every Monday and Thursday", "every year until 2031" */
+    fun repeats(repeat: Repeat, part: String? = null): String {
+        val unit = if (repeat.every == Every.DAY && part != null) part else repeat.every.name.lowercase()
+        val days = repeat.days.sorted().map(Repeat::dayName)
+        val what = when {
+            days.isNotEmpty() -> days.dropLast(1).joinToString(", ").let { if (it.isEmpty()) days.last() else "$it and ${days.last()}" }
+            repeat.interval > 1 -> "${unit}s"
+            else -> unit
+        }
+        val gap = when {
+            repeat.interval == 1 -> ""
+            days.isNotEmpty() && repeat.interval == 2 -> "other "
+            else -> "${repeat.interval} "
+        }
+        val until = repeat.until?.let { if (repeat.every == Every.YEAR) " until ${it.year}" else " until ${it.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK))}" }
+        return "every $gap$what${until.orEmpty()}"
+    }
+
+    private fun once(item: Item, today: LocalDate): String {
         val day = item.date?.let { date(it, today) }
         val words = when {
             day == "Today" && item.time == null && item.part == "night" -> "Tonight"
@@ -35,10 +62,12 @@ object WhenText {
 
     /** For the middle of a sentence: "tomorrow 6:30", but still "Fri 15 Jan". */
     fun inSentence(item: Item, today: LocalDate): String? = full(item, today)?.let {
-        if (Regex("(Today|Tomorrow|Yesterday|Tonight|This|By|Before|Until|After|Around)\\b.*").matches(it)) it.replaceFirstChar(Char::lowercase) else it
+        if (Regex("(Today|Tomorrow|Yesterday|Tonight|This|By|Before|Until|After|Around|Every)\\b.*").matches(it)) it.replaceFirstChar(Char::lowercase) else it
     }
 
     /** Soonest first. Things with a time but no day come after the dated ones, and undated things last. */
+    fun soonestFirst(today: LocalDate): Comparator<Item> = Comparator { a, b -> SOONEST_FIRST.compare(a.on(today), b.on(today)) }
+
     val SOONEST_FIRST: Comparator<Item> = compareBy(
         { it.date ?: LocalDate.MAX },
         { if (it.time == null) 1 else 0 },
