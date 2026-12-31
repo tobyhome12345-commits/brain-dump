@@ -15,7 +15,7 @@ jobs:
     name: ${{ matrix.suite }} ${{ matrix.part }}
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ai-tests]')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

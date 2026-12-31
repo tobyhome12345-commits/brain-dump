@@ -106,7 +106,7 @@ class Filer(private val ai: TextAi) {
             For each thing, first think what part of life it is about. Then:
             - If one of the lists so far is about that, use exactly that name.
             - If not, make a new list. Never squeeze a thing into a list it has nothing to do with.
-            - Things about the same part of life share one list.
+            - Things about the same part of life share one list. Never make two lists that mean nearly the same, like "Food" and "Cooking".
             - When things name the same place, group, pet, subject or hobby, that is what they are about.
 
             A list name is one or two simple words that say what the things are about. Never use vague names like "Tasks", "To-do", "Reminders", "Ideas", "Events" or "Other".

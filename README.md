@@ -45,7 +45,7 @@ picks a name here, so it can't change the things themselves. If it fails, they s
 `ci/ai-tests.sh` runs the real model file through the app's own prompt, settings and checks on a desktop CPU (needs Java 25):
 
 ```
-ci/ai-tests.sh model.litertlm practice    # 64 tests used for improving it
+ci/ai-tests.sh model.litertlm practice    # 66 tests used for improving it
 ci/ai-tests.sh model.litertlm secret      # 32 tests that only report pass or fail
 ci/ai-tests.sh model.litertlm must        # the 8 that must always pass
 ```
