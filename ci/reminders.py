@@ -111,7 +111,7 @@ def set_clock(when):
 
 
 def closed_and_asleep():
-    due = in_minutes(3)
+    due = in_minutes(8)
     start_with(item("Asleep test", due), item("Tomorrow test", due + dt.timedelta(days=1)))
     # Android normally won't sleep deeply when an alarm is less than an hour away. This makes it, which is harder than real life.
     sh("cmd device_config put device_idle min_time_to_alarm 1000")
@@ -122,10 +122,15 @@ def closed_and_asleep():
     print("  " + sh("dumpsys deviceidle force-idle").strip(), "| bucket", sh(f"am get-standby-bucket {APP}").strip())
     deep = sh("dumpsys deviceidle get deep").strip()
     assert deep == "IDLE" and not pid(), f"not asleep: {deep}, app {pid()}"
-    time.sleep(max(0, (due - device_now()).total_seconds() - 20))
-    deep = sh("dumpsys deviceidle get deep").strip()
-    print("  20 seconds before:", deep)
-    assert deep == "IDLE", "woke up too early for a fair test"
+    # Android leaves deep sleep by itself shortly before a setAlarmClock alarm, so it's ready. Note when, and that nothing else woke up.
+    began = device_now()
+    while (due - device_now()).total_seconds() > 5 and sh("dumpsys deviceidle get deep").strip() == "IDLE":
+        time.sleep(3)
+    woke = device_now()
+    print(f"  in deep sleep for {(woke - began).total_seconds():.0f} seconds, until {(due - woke).total_seconds():.0f} seconds before it's due", flush=True)
+    assert (woke - began).total_seconds() >= 120, "not asleep for long enough to prove anything"
+    assert "Asleep" in sh("dumpsys power | grep mWakefulness="), "the screen came on"
+    assert not pid() and not sent(), "the app was already running"
     wait_for(due, "Asleep test")
     sh("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; wm dismiss-keyguard")
 
