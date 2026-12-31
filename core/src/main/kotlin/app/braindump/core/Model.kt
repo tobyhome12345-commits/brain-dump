@@ -9,9 +9,6 @@ import kotlinx.serialization.encoding.Encoder
 import java.time.LocalDate
 import java.util.UUID
 
-@Serializable
-enum class Category { TODO, IDEA, REMINDER }
-
 object DateAsText : KSerializer<LocalDate> {
     override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
@@ -22,10 +19,9 @@ object DateAsText : KSerializer<LocalDate> {
 @Serializable
 data class ClockTime(val hour: Int, val minute: Int, val sure: Boolean)
 
-/** One saved thing. The first four fields are the ones version 1.0 wrote, so its files still load. */
+/** One saved thing. Files from before version 1.2 also have a "category", which is ignored: the AI makes the lists now. */
 @Serializable
 data class Item(
-    val category: Category,
     val text: String,
     val done: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
@@ -37,8 +33,11 @@ data class Item(
     val lead: String? = null,
     /** Which dump last touched this item. Bigger is newer; 0 means version 1.0. */
     val changedAt: Long = 0,
+    /** The name of the list it is in, made up by the AI. Null until the AI has filed it. */
+    val list: String? = null,
+    val repeat: Repeat? = null,
 ) {
-    val hasWhen get() = date != null || time != null
+    val hasWhen get() = date != null || time != null || repeat != null
 }
 
 enum class ChangeKind { ADDED, UPDATED, REMOVED, ALREADY_SAVED }

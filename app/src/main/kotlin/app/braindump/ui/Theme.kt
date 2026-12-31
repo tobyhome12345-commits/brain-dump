@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import app.braindump.core.Category
 
 private val colors = darkColorScheme(
     primary = Color(0xFF86E0B8),
@@ -33,19 +32,12 @@ private val colors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD4),
 )
 
-val Category.title: String
-    get() = when (this) {
-        Category.TODO -> "To-dos"
-        Category.IDEA -> "Ideas"
-        Category.REMINDER -> "Reminders"
-    }
+/** One dot colour per list, going round again after the last one. */
+val listColors = listOf(
+    Color(0xFF86E0B8), Color(0xFFFFD479), Color(0xFFA9BEFF), Color(0xFFFF9E8A), Color(0xFF7FD6EE), Color(0xFFE6A8F0), Color(0xFFC9E265),
+)
 
-val Category.color: Color
-    get() = when (this) {
-        Category.TODO -> Color(0xFF86E0B8)
-        Category.IDEA -> Color(0xFFFFD479)
-        Category.REMINDER -> Color(0xFFA9BEFF)
-    }
+val whenColor = Color(0xFFA9BEFF)
 
 @Composable
 fun BrainDumpTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors, content = content)

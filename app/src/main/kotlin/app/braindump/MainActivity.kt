@@ -95,7 +95,7 @@ fun App(vm: MainViewModel) {
         when {
             vm.screen == Screen.DEBUG -> DebugScreen(vm, data.debug, model, inside)
             vm.screen == Screen.SAVED -> SavedScreen(vm, data, inside)
-            model is ModelState.Ready -> DumpScreen(vm, inside)
+            model is ModelState.Ready -> DumpScreen(vm, data, inside)
             else -> SetupScreen(vm, model, inside)
         }
     }

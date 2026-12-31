@@ -44,9 +44,10 @@ import app.braindump.Work
 import app.braindump.LastDump
 import app.braindump.core.ChangeKind
 import app.braindump.core.WhenText
+import app.braindump.data.AppData
 
 @Composable
-fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
+fun DumpScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier) {
     val focus = LocalFocusManager.current
     val busy = vm.work is Work.LoadingAi || vm.work is Work.Sorting
     Column(
@@ -71,7 +72,7 @@ fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         )
         when (val work = vm.work) {
             is Work.Idle -> {
-                vm.lastDump?.let { LastDumpCard(vm, it) }
+                vm.lastDump?.let { LastDumpCard(vm, data, it) }
                 SortButton(vm, focus::clearFocus)
             }
             is Work.Problem -> {
@@ -91,17 +92,18 @@ fun DumpScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 
 /** "Updated: Dentist, Tomorrow 6:30", with Undo for 8 seconds. */
 @Composable
-private fun LastDumpCard(vm: MainViewModel, dump: LastDump) {
+private fun LastDumpCard(vm: MainViewModel, data: AppData, dump: LastDump) {
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Column(
-                Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 for (change in dump.changes) {
                     val item = change.after ?: change.before ?: continue
                     val what = when (change.kind) {
-                        ChangeKind.ADDED -> "Added"
+                        // The list turns up a moment later, once the AI has picked it.
+                        ChangeKind.ADDED -> data.saved.find { it.id == item.id }?.list?.let { "Added to $it" } ?: "Added"
                         ChangeKind.UPDATED -> "Updated"
                         ChangeKind.REMOVED -> "Removed"
                         ChangeKind.ALREADY_SAVED -> "Already saved"

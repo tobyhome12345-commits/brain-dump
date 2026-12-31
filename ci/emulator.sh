@@ -39,7 +39,7 @@ if [ -n "${OLD_APK:-}" ]; then
   "$adb" shell am force-stop $app
   "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
   "$adb" shell am start -W -n $app/.MainActivity; sleep 8
-  "$adb" shell screencap -p /data/local/tmp/new.png && "$adb" pull /data/local/tmp/new.png "$out/update-2-version-1.1.png"
+  "$adb" shell screencap -p /data/local/tmp/new.png && "$adb" pull /data/local/tmp/new.png "$out/update-2-version-1.2.png"
   "$adb" shell run-as $app cat $data > "$out/updated-data.json"
   python3 ci/check-update.py "$out/updated-data.json"
   "$adb" uninstall $app

@@ -1,0 +1,55 @@
+name: Real AI tests
+
+# The real model on the app's own prompt and checks, split over several machines so it takes minutes, not an hour.
+# Only when asked: run by hand, or put [ai-tests] in the commit message.
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.suite }} ${{ matrix.part }}
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ai-tests]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: practice, part: 1/4 }
+          - { suite: practice, part: 2/4 }
+          - { suite: practice, part: 3/4 }
+          - { suite: practice, part: 4/4 }
+          - { suite: secret, part: 1/2 }
+          - { suite: secret, part: 2/2 }
+          # Every must-pass test has to pass five times in a row.
+          - { suite: must, part: 1/1, round: 1 }
+          - { suite: must, part: 1/1, round: 2 }
+          - { suite: must, part: 1/1, round: 3 }
+          - { suite: must, part: 1/1, round: 4 }
+          - { suite: must, part: 1/1, round: 5 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+          cache: gradle
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+      - name: Get the same model the app downloads
+        run: |
+          models=app/src/main/kotlin/app/braindump/model/Models.kt
+          url=$(tr -d '\n' < $models | grep -oP 'url = \K"[^"]+"\s*\+\s*"[^"]+"' | sed -E 's/"\s*\+\s*"//; s/"//g')
+          curl -fsSL --retry 5 -o model.litertlm "$url"
+          echo "$(grep -oP 'sha256 = "\K[0-9a-f]{64}' $models | head -1)  model.litertlm" | sha256sum -c
+      - name: Run
+        env: { WORKERS: 4, PART: "${{ matrix.part }}" }
+        run: |
+          JAVA25="$JAVA_HOME_25_X64/bin/java" ci/ai-tests.sh model.litertlm "${{ matrix.suite }}" results.txt
+          cat results.txt

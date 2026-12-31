@@ -11,13 +11,13 @@ import app.braindump.ai.describe
 import app.braindump.core.BadReplyException
 import app.braindump.core.AiCaseResult
 import app.braindump.core.AiCaseRunner
-import app.braindump.core.Category
 import app.braindump.core.Change
 import app.braindump.core.ChangeKind
+import app.braindump.core.Filer
 import app.braindump.core.Item
 import app.braindump.core.MUST_PASS
 import app.braindump.core.Sorter
-import app.braindump.core.filed
+import app.braindump.core.ticked
 import app.braindump.data.AppData
 import app.braindump.data.Original
 import app.braindump.model.InstalledModel
@@ -68,7 +68,12 @@ class MainViewModel(private val services: Services) : ViewModel() {
     var today: LocalDate by mutableStateOf(services.clock().toLocalDate())
         private set
 
+    /** True while the AI is choosing lists. */
+    var makingLists by mutableStateOf(false)
+        private set
+
     private var job: Job? = null
+    private var listJob: Job? = null
     private var undoTimer: Job? = null
     private var testJob: Job? = null
 
@@ -79,6 +84,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
                 if (state is ModelState.Ready) {
                     try {
                         services.ai.prepare(state.model)
+                        makeLists()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -110,6 +116,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
             return
         }
         stopAiTests()
+        stopMakingLists()
         job?.cancel()
         forgetUndo()
         lastDump = null
@@ -144,6 +151,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
             lastDump = LastDump(result.changes, result.skipped)
             offerUndo(Undo(before, text, original.id))
             work = Work.Idle
+            makeLists()
         } catch (e: CancellationException) {
             throw e
         } catch (e: BadReplyException) {
@@ -164,10 +172,42 @@ class MainViewModel(private val services: Services) : ViewModel() {
         work = Work.Idle
     }
 
+    // Lists. The AI makes them up, after the things themselves are safely saved.
+
+    /** Finds a list for everything that isn't in one yet. If that fails, things just stay outside a list until next time. */
+    private fun makeLists() {
+        val ready = model.value as? ModelState.Ready ?: return
+        if (work is Work.LoadingAi || work is Work.Sorting || aiTests?.running != null) return
+        if (store.data.value.saved.none { it.list == null }) return
+        stopMakingLists()
+        makingLists = true
+        listJob = viewModelScope.launch {
+            try {
+                services.ai.prepare(ready.model)
+                Filer(services.ai).file(store.data.value.saved) { names ->
+                    // Only fills in blanks, so anything changed by hand in the meantime wins.
+                    store.update { old -> old.copy(saved = old.saved.map { if (it.list == null) it.copy(list = names[it.id]) else it }) }
+                }
+                makingLists = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                noteError("Making lists failed: ${e.describe()}")
+                makingLists = false
+            }
+        }
+    }
+
+    private fun stopMakingLists() {
+        listJob?.cancel()
+        makingLists = false
+    }
+
     // What the last dump did
 
     fun undo() {
         val undo = canUndo ?: return
+        stopMakingLists()
         store.update { old ->
             old.copy(
                 saved = undo.saved,
@@ -179,13 +219,15 @@ class MainViewModel(private val services: Services) : ViewModel() {
         draft = store.data.value.draft
         forgetUndo()
         lastDump = null
+        makeLists()
     }
 
     fun addSkipped(phrase: String) {
         val dump = lastDump ?: return
-        val item = Item(Category.TODO, phrase.replaceFirstChar { it.uppercase() }, changedAt = store.data.value.saved.maxOfOrNull { it.changedAt } ?: 0)
+        val item = Item(phrase.replaceFirstChar { it.uppercase() }, changedAt = store.data.value.saved.maxOfOrNull { it.changedAt } ?: 0)
         store.update { it.copy(saved = it.saved + item) }
         lastDump = dump.copy(changes = dump.changes + Change(ChangeKind.ADDED, null, item), skipped = dump.skipped - phrase)
+        makeLists()
     }
 
     private fun offerUndo(undo: Undo) {
@@ -205,13 +247,14 @@ class MainViewModel(private val services: Services) : ViewModel() {
 
     // Saved lists
 
-    fun toggleDone(id: String) = changeSaved { saved -> saved.map { if (it.id == id) it.copy(done = !it.done) else it } }
+    fun toggleDone(id: String) = changeSaved { saved -> saved.map { if (it.id == id) it.ticked(today) else it } }
 
     fun deleteSaved(id: String) = changeSaved { saved -> saved.filterNot { it.id == id } }
 
     fun edit(item: Item) {
         if (item.text.isBlank()) return
-        changeSaved { saved -> saved.map { if (it.id == item.id) item.copy(text = item.text.trim()).filed() else it } }
+        changeSaved { saved -> saved.map { if (it.id == item.id) item.copy(text = item.text.trim(), list = item.list?.trim()?.ifEmpty { null }) else it } }
+        if (item.list.isNullOrBlank()) makeLists()
     }
 
     private fun changeSaved(change: (List<Item>) -> List<Item>) {
@@ -231,6 +274,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
 
     fun removeModel() {
         stopAiTests()
+        stopMakingLists()
         cancel()
         viewModelScope.launch {
             services.ai.unload()
@@ -243,11 +287,13 @@ class MainViewModel(private val services: Services) : ViewModel() {
     fun switchProcessor() {
         val ready = model.value as? ModelState.Ready
         stopAiTests()
+        stopMakingLists()
         cancel()
         store.update { it.copy(debug = it.debug.copy(useCpu = !it.debug.useCpu)) }
         viewModelScope.launch {
             try {
                 if (ready != null) services.ai.prepare(ready.model)
+                makeLists()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -262,6 +308,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
         val ready = model.value as? ModelState.Ready ?: return
         if (work is Work.LoadingAi || work is Work.Sorting) return
         testJob?.cancel()
+        stopMakingLists()
         aiTests = AiTests(emptyList(), MUST_PASS.first().name)
         testJob = viewModelScope.launch {
             try {
@@ -272,6 +319,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
                     aiTests = aiTests?.let { it.copy(results = it.results + result) }
                 }
                 aiTests = aiTests?.copy(running = null)
+                makeLists()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -285,6 +333,7 @@ class MainViewModel(private val services: Services) : ViewModel() {
         if (aiTests?.running == null) return
         testJob?.cancel()
         aiTests = aiTests?.copy(running = null, problem = "Stopped before the end.")
+        makeLists()
     }
 
     fun aiTestReport(): String {

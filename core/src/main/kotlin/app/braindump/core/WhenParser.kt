@@ -15,9 +15,10 @@ data class FoundWhen(
     val lead: String? = null,
     /** "an hour later", "back a week": only makes sense compared to a saved time. */
     val shiftMinutes: Long? = null,
+    val repeat: Repeat? = null,
     val rest: String,
 ) {
-    val isEmpty get() = date == null && time == null && shiftMinutes == null
+    val isEmpty get() = date == null && time == null && shiftMinutes == null && repeat == null
 }
 
 /** Turns words like "tmrw at half 5" into a real date and time. Plain code, no AI. */
@@ -56,7 +57,29 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
 
         var time: ClockTime? = null
         var part: String? = null
-        var date = first(IN_A_WHILE) { match ->
+        var start: LocalDate? = null
+        var repeat = first(EVERY_DAYS) { match ->
+            val days = Regex("(?:$DAY)", ignore).findAll(match.groupValues[3]).map { dayOfWeek(it.value) }.toSet()
+            start = (0L..6L).map(today::plusDays).first { it.dayOfWeek in days }
+            Repeat(Every.WEEK, interval(match.groupValues[2]), days.map { it.value }.toSet())
+        } ?: first(EVERY_UNIT) { match ->
+            val unit = match.groupValues[3].lowercase()
+            val every = when (unit) {
+                "week" -> Every.WEEK
+                "month" -> Every.MONTH
+                "year" -> Every.YEAR
+                else -> Every.DAY.also { if (unit != "day") part = unit }
+            }
+            Repeat(every, interval(match.groupValues[2]))
+        } ?: first(YEARLY) { Repeat(Every.YEAR) }
+        if (repeat != null) {
+            first(FOR_THE_NEXT) { match ->
+                val unit = Every.entries.first { match.groupValues[3].uppercase().startsWith(it.name) }
+                number(match.groupValues[2])?.let { repeat = repeat?.copy(until = Repeat.plus(today, unit, it)) }
+            }
+        }
+
+        var date = first(THIS_DAY) { today } ?: first(IN_A_WHILE) { match ->
             val amount = number(match.groupValues[2]) ?: return@first null
             val unit = match.groupValues[3].lowercase()
             when {
@@ -83,6 +106,13 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             ?: first(THIS_PART) { part = it.groupValues[2].lowercase(); today }
             ?: first(if (onlyWhenWords) WEEKDAY_LOOSE else WEEKDAY) { weekday(it.groupValues[2], it.groupValues[3]) }
             ?: first(THE_NTH) { nth(it.groupValues[2].toInt()) }
+        if (repeat != null && date != null && lead == "until") {
+            // "every Friday until the 5th of March"
+            repeat = repeat?.copy(until = date)
+            date = null
+            lead = null
+        }
+        date = date ?: start
 
         time = time
             ?: RANGE.find(left)?.let { match ->
@@ -107,7 +137,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
                 if (digits.length <= 2 || !digits[0].isDigit()) clock(digits, "", "") else clock(digits.dropLast(2), digits.takeLast(2), "")
             }
 
-        if (part == null && (date != null || time != null)) {
+        if (part == null && (date != null || time != null || repeat != null)) {
             part = PART.findAll(left).firstOrNull { match ->
                 // "tomorrow night" and "in the evening" are times. "movie night" is not.
                 match.groupValues[1].isNotBlank() || (match.range.first > 0 && used.getOrElse(match.range.first - 1) { false }) ||
@@ -115,7 +145,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
             }?.let { match -> match.groupValues[2].lowercase().also { take(match) } }
         }
         time = time?.let { settle(it, part) }
-        return FoundWhen(date, time, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, tidy(left.toString(), text, used))
+        return FoundWhen(date, time, part?.takeIf { time == null }, lead?.takeIf { date != null || time != null }, shift, repeat, tidy(left.toString(), text, used))
     }
 
     /** Every different day mentioned. */
@@ -170,8 +200,17 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         return ClockTime(hour, 60 - minutes, on.sure)
     }
 
+    private fun dayOfWeek(name: String) =
+        DayOfWeek.entries.first { it.name.lowercase().startsWith(name.lowercase().take(3).replace("wen", "wed").replace("tus", "tue")) }
+
+    private fun interval(words: String): Int = when (val text = words.trim().lowercase()) {
+        "" -> 1
+        "other", "second" -> 2
+        else -> number(text)?.toInt()?.coerceAtLeast(1) ?: 1
+    }
+
     private fun weekday(modifier: String, name: String): LocalDate? {
-        val day = DayOfWeek.entries.first { it.name.lowercase().startsWith(name.lowercase().take(3).replace("wen", "wed").replace("tus", "tue")) }
+        val day = dayOfWeek(name)
         if (modifier.lowercase().trim() == "next") {
             return today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(TemporalAdjusters.nextOrSame(day))
         }
@@ -249,6 +288,11 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val SHIFT_AFTER = Regex("()\\b(half an|$NUM)\\s*($UNIT)\\s+(later|earlier|back|forward|sooner)\\b", ignore)
         private val SHIFT_BEFORE = Regex("()\\b(back|forward|later|earlier)\\s+(?:by\\s+)?(half an|$NUM)\\s*($UNIT)\\b", ignore)
         private val IN_A_WHILE = Regex("()\\bin\\s+($NUM)\\s*(min(?:ute)?s?|hours?|hrs?|days?|weeks?|months?)(?:\\s+time)?\\b", ignore)
+        private val EVERY_DAYS = Regex("()\\b(?:every|each)\\s+((?:other|second|two|three|\\d)\\s+)?((?:$DAY)s?(?:(?:\\s*,\\s*|\\s*&\\s*|\\s+and\\s+)(?:$DAY)s?)*)\\b", ignore)
+        private val EVERY_UNIT = Regex("()\\b(?:every|each)\\s+(?:single\\s+)?((?:other|second|two|three|four|five|six|\\d{1,2})\\s+)?(day|week|month|year|morning|afternoon|evening|night)s?\\b", ignore)
+        private val YEARLY = Regex("()\\b(?:yearly|annually)\\b", ignore)
+        private val FOR_THE_NEXT = Regex("()\\bfor\\s+(?:the\\s+)?(?:next\\s+)?($NUM)\\s+(day|week|month|year)s?\\b", ignore)
+        private val THIS_DAY = Regex("()\\b(?:on\\s+)?this\\s+(?:day|date)\\b", ignore)
         private val DAY_AFTER_TOMORROW = Regex("$LEAD(?:the\\s+)?day\\s+after\\s+(?:$TOMORROW_WORD)\\b", ignore)
         private val TOMORROW = Regex("$LEAD(?:$TOMORROW_WORD)(?:['’]?s)?\\b", ignore)
         private val TONIGHT = Regex("$LEAD(?:later\\s+)?(?:tonight|tonite|2nite)(?:['’]?s)?\\b", ignore)
@@ -275,7 +319,7 @@ class WhenParser(private val now: LocalDateTime, private val dayFirst: Boolean =
         private val AT_HOUR_LOOSE = Regex("$LEAD(?<![\\d:.£$])(?<!\\bor\\s)\\b(\\d{3,4}|$HOUR)\\b$NOT_A_COUNT(?!\\s+(?!$AFTER_HOUR)\\p{L})", ignore)
         private val PART = Regex("\\b((?:in\\s+the|at|this)\\s+)?(morning|afternoon|evening|night)\\b", ignore)
 
-        /** "every Friday" is a habit and "last Friday" is over. Neither is a date to be reminded of. */
+        /** "last Friday" is over, so it isn't a date to be reminded of. */
         private val REPEATS_OR_PAST = Regex("\\b(?:every|each|last|past|most)\\s+$", ignore)
         /** "not 5", "instead of Friday": the time that is wrong. */
         private val NEGATED = Regex(

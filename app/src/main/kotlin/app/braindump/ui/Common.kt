@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -31,7 +32,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.braindump.core.Category
 
 private val buttonShape = RoundedCornerShape(18.dp)
 
@@ -57,11 +57,11 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun SectionTitle(category: Category, count: Int) {
+fun SectionTitle(title: String, color: Color, count: Int) {
     Row(Modifier.padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(12.dp).clip(CircleShape).background(category.color))
+        Box(Modifier.size(12.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(10.dp))
-        Text(category.title, Modifier.semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(8.dp))
         Text("$count", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

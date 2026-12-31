@@ -23,7 +23,7 @@ sealed interface Action {
         }
     }
 
-    data class Add(override val says: String, val text: String, val category: Category, val whenWords: String) : Action
+    data class Add(override val says: String, val text: String, val whenWords: String, val known: FoundWhen? = null) : Action
     data class Update(override val says: String, val item: Item, val text: String, val whenWords: String) : Action {
         override val savedItem get() = item
     }
@@ -66,15 +66,9 @@ object ReplyReader {
             val quoted = noteWords.notFrom(says).isEmpty()
             val action = when (text("do")) {
                 "ADD" -> {
-                    only("says", "do", "text", "list", "when")
-                    val category = when (text("list")) {
-                        "todo" -> Category.TODO
-                        "idea" -> Category.IDEA
-                        "reminder" -> Category.REMINDER
-                        else -> bad("\"list\" must be todo, idea or reminder")
-                    }
+                    only("says", "do", "text", "when")
                     if (text("text").none { it.isLetterOrDigit() }) bad("an item had no text")
-                    Action.Add(says, honest(text("text"), NoteWords(says)), category, honest(text("when"), noteWords))
+                    Action.Add(says, honest(text("text"), NoteWords(says)), honest(text("when"), noteWords))
                 }
                 "UPDATE" -> {
                     only("says", "do", "id", "text", "when")
@@ -114,7 +108,7 @@ object ReplyReader {
     }
 
     /** Small models sometimes wrap JSON in a ``` fence or an empty think block. Nothing else is forgiven. */
-    private fun unwrap(reply: String): String =
+    internal fun unwrap(reply: String): String =
         reply.trim()
             .replace(Regex("^<think>\\s*</think>"), "").trim()
             .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()

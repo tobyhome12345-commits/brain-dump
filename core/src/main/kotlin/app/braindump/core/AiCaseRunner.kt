@@ -1,6 +1,7 @@
 package app.braindump.core
 
 import kotlinx.coroutines.CancellationException
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -33,6 +34,7 @@ class AiCaseRunner(private val ai: TextAi) {
         val began = System.nanoTime()
         try {
             case.dumps.forEachIndexed { i, dump -> items = sorter.sort(dump, items, 100L + i).items }
+            if (case.lists.isNotEmpty()) items = Filer(listening).file(items)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -46,16 +48,18 @@ class AiCaseRunner(private val ai: TextAi) {
         val savedIds = saved.map { it.id }.toSet()
         val fresh = items.filter { it.id !in savedIds }.toMutableList()
 
-        val kept = keeps.all { id -> items.find { it.id == id } == saved.find { it.id == id } }
+        val kept = keeps.all { id -> items.find { it.id == id }?.let(::plainly) == saved.find { it.id == id }?.let(::plainly) }
+        val listed = case.lists.isEmpty() || listsFit(case.lists, items, saved)
         val changed = changes.all { (id, line) -> items.find { it.id == id }?.let { fits(it, line) } == true }
         val gone = savedIds.none { id -> id !in keeps && id !in changes && items.any { it.id == id } }
         val added = adds.all { line -> fresh.indexOfFirst { fits(it, line) }.let { at -> at >= 0 && fresh.removeAt(at) != null } } && fresh.isEmpty()
         return AiCaseResult(
             case = case,
-            passed = error == null && kept && changed && gone && added,
-            got = items.map { (if (it.id in savedIds) it.id.drop(1) + if (it == saved.find { s -> s.id == it.id }) "= " else "> " else "") + show(it) },
-            saved = items.map(::describe),
-            shouldBe = case.expect.filterNot { it.endsWith("=") }.map { describe(item(it.substringAfter('>'))) },
+            passed = error == null && listed && kept && changed && gone && added,
+            got = items.map { (if (it.id in savedIds) it.id.drop(1) + if (plainly(it) == saved.find { s -> s.id == it.id }?.let(::plainly)) "= " else "> " else "") + show(it) },
+            saved = items.map { describe(it) },
+            shouldBe = case.expect.filterNot { it.endsWith("=") }.map { describe(item(it.substringAfter('>'))) } +
+                listOfNotNull(case.lists.takeIf { it.isNotEmpty() }?.let { "Same list (+) or different lists (;): $it" }),
             replies = replies,
             error = error,
             harmed = !kept || changes.keys.any { id -> items.none { it.id == id } },
@@ -64,21 +68,48 @@ class AiCaseRunner(private val ai: TextAi) {
     }
 
     private fun item(line: String): Item {
-        val (kind, text, day, time) = line.split("|")
-        return Item(kindOf(kind), text.substringBefore(" ~ "), date = dayOf(day), time = timeOf(time), part = partOf(time))
+        val parts = line.split("|")
+        val (_, text, day, time) = parts
+        return Item(
+            text.substringBefore(" ~ "), date = dayOf(day), time = timeOf(time), part = partOf(time),
+            repeat = repeatOf(day), list = parts.getOrNull(4),
+        )
     }
 
     private fun fits(item: Item, line: String): Boolean {
-        val (kind, texts, day, time) = line.split("|")
-        return item.category == kindOf(kind) && item.date == dayOf(day) && item.time == timeOf(time) && item.part == partOf(time) &&
+        val (_, texts, day, time) = line.split("|")
+        return item.date == dayOf(day) && item.time == timeOf(time) && item.part == partOf(time) &&
+            item.repeat == repeatOf(day) &&
             texts.split(" ~ ").any { plain(it) == plain(item.text) }
     }
 
     /** Capitals, punctuation and "the" don't make an answer wrong. Any other word does. */
     private fun plain(text: String) = NoteWords.tokens(text).filter { it !in setOf("a", "an", "the", "my") }
 
-    private fun kindOf(kind: String) = Category.entries.first { it.name.startsWith(kind) }
-    private fun dayOf(day: String): LocalDate? = day.toLongOrNull()?.let { AiCase.NOW.toLocalDate().plusDays(it) }
+    /** `*fri`, `*mon,thu`, `*day`, `*2week` or `*year/5` */
+    private fun repeatOf(day: String): Repeat? {
+        val words = day.substringAfter('*', "").ifEmpty { return null }
+        val unit = words.substringBefore('/').trimStart { it.isDigit() }
+        val interval = words.takeWhile(Char::isDigit).ifEmpty { "1" }.toInt()
+        val every = Every.entries.find { it.name.equals(unit, ignoreCase = true) }
+        val days = if (every != null) emptySet() else unit.split(",").map { d -> DayOfWeek.entries.first { it.name.lowercase().startsWith(d) }.value }.toSet()
+        val until = words.substringAfter('/', "").toLongOrNull()?.let { Repeat.plus(AiCase.NOW.toLocalDate(), every!!, it) }
+        return Repeat(every ?: Every.WEEK, interval, days, until)
+    }
+
+    /** A new list on a thing that had none isn't a change to the thing. */
+    private fun plainly(item: Item) = item.copy(list = null)
+
+    private fun listsFit(rule: String, items: List<Item>, saved: List<Item>): Boolean {
+        fun listOf(text: String) = items.single { Matcher.sameThing(it.text, text.trim()) || plain(it.text).containsAll(plain(text)) }.list
+        val moved = saved.any { old -> old.list != null && items.find { it.id == old.id }?.list?.let { it != old.list } == true }
+        if (moved || items.any { it.list == null }) return false
+        if ('>' in rule) return listOf(rule.substringBefore('>')) == rule.substringAfter('>')
+        val groups = rule.split(";").map { group -> group.split("+").map(::listOf).distinct() }
+        return groups.all { it.size == 1 } && groups.flatten().distinct().size == groups.size
+    }
+
+    private fun dayOf(day: String): LocalDate? = day.substringBefore('*').toLongOrNull()?.let { AiCase.NOW.toLocalDate().plusDays(it) }
     private fun partOf(time: String) = time.takeIf { it.length > 1 && it.none(Char::isDigit) }
     private fun timeOf(time: String): ClockTime? {
         if (time.none(Char::isDigit)) return null
@@ -88,15 +119,11 @@ class AiCaseRunner(private val ai: TextAi) {
 
     companion object {
         private fun describe(item: Item): String {
-            val list = when (item.category) {
-                Category.TODO -> "To-do"
-                Category.IDEA -> "Idea"
-                Category.REMINDER -> "Reminder"
-            }
-            return "$list: " + listOfNotNull(item.text, WhenText.inSentence(item, AiCase.NOW.toLocalDate())).joinToString(", ")
+            val what = listOfNotNull(item.text, WhenText.inSentence(item, AiCase.NOW.toLocalDate())).joinToString(", ")
+            return item.list?.let { "$it: $what" } ?: what
         }
 
-        fun show(item: Item): String = "${item.category.name.first()}|${item.text}" +
-            (WhenText.full(item, AiCase.NOW.toLocalDate())?.let { "|$it" } ?: "")
+        fun show(item: Item): String = item.text +
+            (WhenText.full(item, AiCase.NOW.toLocalDate())?.let { "|$it" } ?: "") + (item.list?.let { "  [$it]" } ?: "")
     }
 }

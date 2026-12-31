@@ -47,7 +47,7 @@ class EmulatorTest {
         ui.waitForIdle()
         deviceScreenshot("emulator-1-typing")
         ui.onNodeWithText("Sort it").performClick()
-        see("Added: Buy milk")
+        see("Added to Shopping: Buy milk")
         deviceScreenshot("emulator-2-added")
         ui.onNodeWithTag("ramble").performTextInput("dentist moved to tomorrow")
         ui.onNodeWithText("Sort it").performClick()

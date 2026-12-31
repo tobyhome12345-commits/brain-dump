@@ -29,6 +29,17 @@ class Sorter(
             items = done.items
             touched += done.changes
             covered += done.covered
+            // Small models skip things. Ask once more about only the bits that were skipped.
+            val skipped = LeftOut.find(part, done.covered)
+            if (skipped.isEmpty()) return@forEachIndexed
+            val again = try {
+                sortPart(skipped.joinToString(". "), items, dumpNumber, now)
+            } catch (_: BadReplyException) {
+                return@forEachIndexed // Still skipped, so the person is told about it.
+            }
+            items = again.items
+            touched += again.changes
+            covered += again.covered
         }
         return DumpResult(items, summary(saved, items, touched), LeftOut.find(note, covered))
     }
@@ -39,15 +50,29 @@ class Sorter(
         val candidates = Matcher.candidates(note, saved)
         val today = now.toLocalDate()
         fun use(reply: String): PartDone {
-            val actions = ReplyReader.read(reply, note, candidates).flatMap { action ->
-                val extras = Matcher.separateThings(action.says, action.savedItem ?: return@flatMap listOf(action))
+            val parser = WhenParser(now, dayFirst)
+            val read = ReplyReader.read(reply, note, candidates)
+            val actions = read.flatMap { action ->
+                if (action is Action.Add) return@flatMap Matcher.severalDays(action, parser)
+                val item = action.savedItem ?: return@flatMap listOf(action)
+                val extras = Matcher.separateThings(action.says, item)
                 if (extras.isEmpty()) return@flatMap listOf(action)
-                // Two things glued together. The person's own words for the second one become a new item.
-                listOf(action.without(extras)) + extras.map { Action.Add(it, "", if (Matcher.soundsLikeIdea(it)) Category.IDEA else Category.TODO, "") }
+                // Two things glued together. The second one becomes its own action, in the person's own words.
+                val rest = action.without(extras)
+                // "dentist and optician are tomorrow": tomorrow is about both.
+                val shared = parser.find(rest.says).isEmpty && !Matcher.saysCancelled(rest.says) && extras.any { !parser.find(it).isEmpty }
+                listOf(if (shared) action else rest) + extras.mapNotNull { extra ->
+                    val known = candidates.find { Matcher.sameThing(it.text, parser.find(extra).rest) }
+                    when {
+                        known == null -> Action.Add(extra, "", "")
+                        read.any { it.savedItem?.id == known.id } -> null
+                        else -> Action.Update(extra, known, "", "")
+                    }
+                }
             }
             val applier = Applier(saved, dumpNumber, now, dayFirst, reply)
             actions.forEach(applier::apply)
-            return PartDone(applier.items, applier.changes, actions.flatMap { listOf(it.says, (it as? Action.Add)?.text.orEmpty()) })
+            return PartDone(applier.items, applier.changes, read.flatMap { listOf(it.says, (it as? Action.Add)?.text.orEmpty()) })
         }
         val problem = try {
             return use(ai.generate(Prompt.request(note, candidates, today), attempt = 0))
@@ -132,12 +157,14 @@ private class Applier(
     /** "Can't do Monday, doing Friday" mentions two days. The new one is the one that isn't saved already. */
     private fun newest(found: FoundWhen, says: String, item: Item): FoundWhen {
         val dates = parser.dates(says)
+        if (found.repeat != null) return found
         if (dates.size < 2 || (found.date != null && found.date != item.date)) return found
         return found.copy(date = (dates - setOfNotNull(item.date)).singleOrNull() ?: found.date)
     }
 
     /** The AI picks out the words. Code reads them, and looks at the whole phrase for anything the AI missed. */
     private fun whenIn(action: Action): FoundWhen {
+        (action as? Action.Add)?.known?.let { return it }
         val picked = when (action) {
             is Action.Add -> action.whenWords
             is Action.Update -> action.whenWords
@@ -146,11 +173,13 @@ private class Applier(
         val fromAi = if (picked.isBlank()) FoundWhen(rest = "") else parser.find(picked, onlyWhenWords = true)
         val fromPhrase = parser.find(action.says)
         if (fromAi.isEmpty) return fromPhrase
-        if (action !is Action.Add) return fromAi
         return fromAi.copy(
+            // The AI sometimes drops a word: "5 days" instead of "in 5 days".
             date = fromAi.date ?: fromPhrase.date,
             time = fromAi.time ?: fromPhrase.time,
             lead = fromAi.lead ?: fromPhrase.lead,
+            part = fromAi.part ?: fromPhrase.part,
+            repeat = fromAi.repeat ?: fromPhrase.repeat,
         )
     }
 
@@ -168,15 +197,17 @@ private class Applier(
         }
         val same = items.firstOrNull { !it.done && Matcher.sameThing(it.text, text) }
         if (same != null) {
-            val adds = (found.date != null && same.date == null) || (found.time != null && same.time == null)
+            val adds = (found.date != null && same.date == null) || (found.time != null && same.time == null) ||
+                (found.repeat != null && same.repeat == null)
             val clashes = (found.date != null && same.date != null && found.date != same.date) ||
-                (found.time != null && same.time != null && found.time.following(same.time) != same.time)
+                (found.time != null && same.time != null && found.time.following(same.time) != same.time) ||
+                (found.repeat != null && same.repeat != null && found.repeat != same.repeat)
             if (!clashes) {
                 if (adds) update(same, same.text, found, action.says) else changes += Change(ChangeKind.ALREADY_SAVED, same, same)
                 return
             }
         }
-        insert(text, action.category, found)
+        insert(text, found)
     }
 
     /** It isn't clear which saved item was meant, so nothing is changed and the person's own words are kept. */
@@ -184,14 +215,14 @@ private class Applier(
         // "Dentist moved to Friday" only makes sense whole. "Bin night tomorrow" is just a normal new item.
         val whole = Matcher.saysChanged(words) || Matcher.saysCancelled(words)
         val text = if (whole) words.trim().trim(',', '.', ';').replaceFirstChar(Char::uppercase) else clean(Matcher.withoutLeadIn(words))
-        insert(text, Category.TODO, found)
+        insert(text, found)
     }
 
-    private fun insert(text: String, category: Category, found: FoundWhen) {
+    private fun insert(text: String, found: FoundWhen) {
         val item = Item(
-            category = category, text = text, date = found.date, time = found.time,
-            part = found.part, lead = found.lead, changedAt = dumpNumber,
-        ).filed()
+            text = text, date = found.date, time = found.time,
+            part = found.part, lead = found.lead, repeat = found.repeat, changedAt = dumpNumber,
+        )
         if (items.any { !it.done && it.date == item.date && it.time == item.time && Matcher.sameThing(it.text, text) }) return
         items = items + item
         changes += Change(ChangeKind.ADDED, null, item)
@@ -203,6 +234,12 @@ private class Applier(
         var after = item
         if (found.shiftMinutes != null) after = after.shifted(found.shiftMinutes) ?: after
         found.date?.let { after = after.copy(date = it) }
+        if (found.repeat != null) {
+            after = after.copy(repeat = found.repeat)
+        } else if (found.date != null && item.repeat?.days?.size == 1) {
+            // Something that is every Friday, moved to Thursday, is now every Thursday.
+            after = after.copy(repeat = item.repeat.copy(days = setOf(found.date.dayOfWeek.value)))
+        }
         found.time?.let { after = after.copy(time = it.following(item.time), part = null) }
         if (found.part != null && item.time == null) after = after.copy(part = found.part)
         if (!found.isEmpty) after = after.copy(lead = found.lead)
@@ -221,7 +258,7 @@ private class Applier(
             changes += Change(ChangeKind.ALREADY_SAVED, item, item)
             return
         }
-        after = after.copy(changedAt = dumpNumber).filed()
+        after = after.copy(changedAt = dumpNumber)
         items = items.map { if (it.id == item.id) after else it }
         changes += Change(ChangeKind.UPDATED, item, after)
     }
@@ -236,6 +273,3 @@ private class Applier(
         return (if (Matcher.naming(rest).isEmpty()) text else rest).trim().trimEnd('.', ',', ';').replaceFirstChar(Char::uppercase)
     }
 }
-
-/** Anything with a date or time belongs in Reminders. */
-fun Item.filed(): Item = if (hasWhen) copy(category = Category.REMINDER) else this

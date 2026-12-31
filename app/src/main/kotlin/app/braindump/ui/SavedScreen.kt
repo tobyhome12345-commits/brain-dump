@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,8 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.braindump.MainViewModel
 import app.braindump.R
-import app.braindump.core.Category
 import app.braindump.core.ClockTime
+import app.braindump.core.Every
 import app.braindump.core.Item
 import app.braindump.core.WhenText
 import app.braindump.data.AppData
@@ -46,19 +48,27 @@ import app.braindump.data.Original
 fun SavedScreen(vm: MainViewModel, data: AppData, modifier: Modifier = Modifier) {
     var showOriginals by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    data.saved.find { it.id == editing }?.let { EditItemDialog(vm, it) { editing = null } }
+    data.saved.find { it.id == editing }?.let { item ->
+        EditItemDialog(vm, item, data.saved.mapNotNull { it.list }.distinct()) { editing = null }
+    }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (category in Category.entries) {
-            val group = data.saved.filter { it.category == category }.sortedWith(WhenText.SOONEST_FIRST)
-            item(key = category.name) {
-                SectionTitle(category, group.size)
-                if (group.isEmpty()) Quiet("Nothing saved here yet")
+        if (data.saved.isEmpty()) item(key = "empty") { Quiet("Nothing saved yet", Modifier.padding(top = 20.dp)) }
+        if (vm.makingLists) item(key = "making") {
+            Row(Modifier.padding(top = 20.dp, bottom = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("Making your lists…", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
-            items(group, key = { it.id }) { SavedItem(vm, it) { editing = it.id } }
+        }
+        val soonest = WhenText.soonestFirst(vm.today)
+        // Things the AI hasn't put in a list yet come first, with no heading.
+        items(data.saved.filter { it.list == null }.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) { editing = it.id } }
+        data.saved.filter { it.list != null }.groupBy { it.list!! }.entries.forEachIndexed { i, (list, group) ->
+            item(key = "list $list") { SectionTitle(list, listColors[i % listColors.size], group.size) }
+            items(group.sortedWith(soonest), key = { it.id }) { SavedItem(vm, it) { editing = it.id } }
         }
         if (data.originals.isNotEmpty()) {
             item(key = "originals") {
@@ -77,12 +87,14 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
     val time = item.time
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.heightIn(min = 60.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (item.category == Category.TODO) {
+            // A birthday isn't a job to tick off.
+            val canTick = item.repeat?.every != Every.YEAR
+            if (canTick) {
                 Checkbox(item.done, { vm.toggleDone(item.id) }, Modifier.semantics { contentDescription = "Done: ${item.text}" })
             }
             Column(
                 Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = onEdit)
-                    .padding(start = if (item.category == Category.TODO) 4.dp else 16.dp, top = 14.dp, bottom = 14.dp),
+                    .padding(start = if (canTick) 4.dp else 16.dp, top = 14.dp, bottom = 14.dp),
             ) {
                 Text(
                     item.text,
@@ -92,7 +104,7 @@ private fun SavedItem(vm: MainViewModel, item: Item, onEdit: () -> Unit) {
                     textDecoration = if (item.done) TextDecoration.LineThrough else null,
                 )
                 WhenText.full(item, vm.today)?.let {
-                    Text(it, Modifier.padding(top = 2.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Category.REMINDER.color)
+                    Text(it, Modifier.padding(top = 2.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = whenColor)
                 }
             }
             if (time != null && !time.sure) TextButton({ fixingTime = true }) { Text("am or pm?", fontSize = 16.sp) }
