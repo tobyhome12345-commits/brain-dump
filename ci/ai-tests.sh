@@ -7,6 +7,7 @@ set -e
 cd "$(dirname "$0")/.."
 model=$(realpath "$1"); suite=$2; results=${3:-ai-results.txt}; only=${4:-}; workers=${WORKERS:-2}; part=${PART:-1/1}
 java=${JAVA25:-/usr/lib/jvm/java-25-openjdk-amd64/bin/java}
+mkdir -p core/build
 ./gradlew -q :core:testClasses :core:printTestClasspath | grep '^CP=' | cut -c4- > core/build/test-classpath.txt
 # Work from a copy, so building something else meanwhile can't disturb a run.
 copy=$(mktemp -d); trap 'rm -rf "$copy"' EXIT
