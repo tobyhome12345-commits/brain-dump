@@ -8,7 +8,9 @@ ON_TIME = 15  # seconds
 
 
 def adb(*args, check=True, **more):
-    return subprocess.run([ADB, *args], check=check, capture_output=True, text=True, timeout=300, **more).stdout
+    done = subprocess.run([ADB, *args], capture_output=True, text=True, timeout=300, **more)
+    assert not check or done.returncode == 0, f"adb {' '.join(args)} failed: {done.stdout[-500:]} {done.stderr[-500:]}"
+    return done.stdout
 
 def sh(command, check=True, **more):
     return adb("shell", command, check=check, **more)
@@ -226,6 +228,9 @@ time.sleep(3)
 adb("wait-for-device")
 sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
 sh("svc wifi enable; settings put global auto_time 0; settings put global auto_time_zone 0; settings put system screen_off_timeout 1800000")
+# The first start makes the app's folder.
+sh(f"am start -W -n {APP}/.MainActivity")
+time.sleep(8)
 failed = []
 for test in tests:
     print(f"== {test.__name__}", flush=True)

@@ -130,10 +130,12 @@ jobs:
           grep -qi "SHA-256 digest: $SIGNING_CERT_SHA256" certs.txt
       - uses: actions/download-artifact@v8
         with: { name: emulator-output, path: emulator-output }
+      - uses: actions/download-artifact@v8
+        with: { pattern: reminders-output-*, path: reminders-output, merge-multiple: true }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v1.3.$VERSION_CODE"
-          gh release create "$tag" brain-dump.apk emulator-output/shots/*.png emulator-output/update-*.png --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
+          gh release create "$tag" brain-dump.apk emulator-output/shots/*.png emulator-output/update-*.png reminders-output/*.png --target "$GITHUB_SHA" --latest --title "Brain Dump $tag" \
             --notes "Tap **brain-dump.apk** to download, then open it to install. It installs over older versions and keeps your data."

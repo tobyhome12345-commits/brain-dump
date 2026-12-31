@@ -223,6 +223,8 @@ class ReminderTest : ScreenTest() {
         open()
         dump("dentist today at 11:59pm")
         ui.waitUntil(5_000) { nextAlarm() != null }
+        waitForLists()
+        store.writeNow()
         val before = file.readText()
         val users = shadowOf(context.getSystemService(UserManager::class.java))
         users.setUserUnlocked(false)
