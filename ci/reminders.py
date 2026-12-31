@@ -74,6 +74,10 @@ def wait_for(due, name, extra=0):
     assert match, f"{name} never came. Log: {adb('logcat', '-d', '-s', 'Reminders:I')}"
     late = (match[0] - due).total_seconds()
     assert len(match) == 1, f"{name} came {len(match)} times"
+    # Android puts it on the screen a moment after it's sent.
+    for _ in range(5):
+        if name in titles(): break
+        time.sleep(1)
     assert name in titles(), f"{name} isn't showing, only {titles()}"
     print(f"  came {late:.0f} seconds after it was due", flush=True)
     assert 0 <= late <= ON_TIME + extra, "too late"
@@ -109,12 +113,19 @@ def set_clock(when):
 def closed_and_asleep():
     due = in_minutes(3)
     start_with(item("Asleep test", due), item("Tomorrow test", due + dt.timedelta(days=1)))
+    # Android normally won't sleep deeply when an alarm is less than an hour away. This makes it, which is harder than real life.
+    sh("cmd device_config put device_idle min_time_to_alarm 1000")
     sh("dumpsys battery unplug")
     sh("input keyevent 223")
     sh(f"am set-standby-bucket {APP} rare")
     sh("dumpsys deviceidle enable")
     print("  " + sh("dumpsys deviceidle force-idle").strip(), "| bucket", sh(f"am get-standby-bucket {APP}").strip())
-    assert sh("dumpsys deviceidle get deep").strip() == "IDLE" and not pid()
+    deep = sh("dumpsys deviceidle get deep").strip()
+    assert deep == "IDLE" and not pid(), f"not asleep: {deep}, app {pid()}"
+    time.sleep(max(0, (due - device_now()).total_seconds() - 20))
+    deep = sh("dumpsys deviceidle get deep").strip()
+    print("  20 seconds before:", deep)
+    assert deep == "IDLE", "woke up too early for a fair test"
     wait_for(due, "Asleep test")
     sh("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; wm dismiss-keyguard")
 
